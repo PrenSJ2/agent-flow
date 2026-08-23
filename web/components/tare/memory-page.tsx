@@ -32,6 +32,8 @@ export function MemoryPage() {
       projects: Object.entries(data.memory.projects).filter(([name, uses]) =>
         hit(name, ...uses.map(([capability]) => capability))),
       instructions: data.memory.instructions.filter(i => hit(i.proj, i.file)),
+      findings: (data.memory.findings?.items ?? []).filter(f =>
+        hit(f.n, f.s, f.sc, ...f.t, ...f.p)),
     }
   }, [data, needle])
 
@@ -41,7 +43,9 @@ export function MemoryPage() {
   }
 
   const { index_tokens: indexTokens, event_counts: counts } = data.memory
-  const { learned, projects: projectPairs, instructions } = matches!
+  const { learned, projects: projectPairs, instructions, findings } = matches!
+  const findingCounts = data.memory.findings?.counts ?? {}
+  const totalFindings = (data.memory.findings?.items ?? []).length
   const projects = Object.fromEntries(projectPairs)
 
   // Deliberately from the UNFILTERED record. These are totals, and a total
@@ -80,18 +84,64 @@ export function MemoryPage() {
       />
 
       <Stats items={[
+        ['findings', String(totalFindings)],
         ['searches', String(counts.lookup ?? 0)],
         ['invocations mined', String(counts.invocation ?? 0)],
-        ['gaps found', String(gaps)],
+        ['usage gaps', String(gaps)],
         ['projects', String(totalProjects)],
         ['instruction files', String(totalInstructions)],
       ]} />
       {needle && (
         <div className="text-[10px] font-mono -mt-3" style={{ color: COLORS.textMuted }}>
-          showing {learned.length} finding(s), {projectPairs.length} project(s),
-          {' '}{instructions.length} instruction file(s) matching &quot;{query}&quot;
+          {/* "finding" belongs to the knowledge base. What `learned` holds is
+              what USAGE taught the tool about itself — calling both findings
+              made this line report "0 finding(s)" with a finding on screen
+              directly beneath it. */}
+          showing {findings.length} finding(s), {learned.length} usage signal(s),
+          {' '}{projectPairs.length} project(s), {instructions.length} instruction
+          {' '}file(s) matching &quot;{query}&quot;
         </div>
       )}
+
+      {/* The knowledge base. Above "learned from use" deliberately: this is
+          what was learned about the systems being built, which is the half
+          someone actually comes here for. */}
+      <section>
+        <Heading>Findings — what has been learned</Heading>
+        <div className="text-[9px] font-mono mb-2" style={{ color: COLORS.textMuted }}>
+          {Object.entries(findingCounts).map(([k, v]) => `${v} ${k}`).join(' · ') || 'none yet'}
+          {' · '}search with <span style={{ color: COLORS.textPrimary }}>tare recall</span>
+          {' · '}harvest more with <span style={{ color: COLORS.textPrimary }}>tare harvest</span>
+        </div>
+        {findings.length === 0 ? (
+          <div className="text-[10px] font-mono" style={{ color: COLORS.textMuted }}>
+            {needle ? `nothing matching "${query}"` : 'nothing harvested yet — try `tare harvest --repo .`'}
+          </div>
+        ) : (
+          <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+            {findings.map(f => (
+              <div key={f.n} className="p-2 rounded" style={{
+                border: `1px solid ${COLORS.holoBg10}`,
+                // Reach is the property worth seeing at a glance: a universal
+                // finding applies here whatever you are working on.
+                borderLeft: `2px solid ${SCOPE_COLOR[f.sc] ?? COLORS.textMuted}`,
+                opacity: f.sup ? 0.6 : 1,
+              }}>
+                <div className="text-[10px] font-mono truncate" style={{ color: COLORS.textPrimary }}>
+                  {f.n}
+                </div>
+                <div className="text-[9px] font-mono mb-1" style={{ color: SCOPE_COLOR[f.sc] ?? COLORS.textMuted }}>
+                  {f.sc}
+                  {f.c !== 'verified' && ` · ${f.c}`}
+                  {f.sup && ` · superseded by ${f.sup}`}
+                  {f.p.length > 0 && ` · ${f.p.join(', ')}`}
+                </div>
+                <div className="text-[10px]" style={{ color: COLORS.textMuted }}>{f.s}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section>
         <Heading>Learned from use</Heading>
@@ -167,6 +217,13 @@ export function MemoryPage() {
       </section>
     </div>
   )
+}
+
+/** Reach, as a colour: universal applies everywhere, project only at home. */
+const SCOPE_COLOR: Record<string, string> = {
+  universal: COLORS.complete,
+  tool: COLORS.tool,
+  project: COLORS.holoBase,
 }
 
 function Heading({ children }: { children: React.ReactNode }) {

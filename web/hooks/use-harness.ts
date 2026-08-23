@@ -67,6 +67,13 @@ export interface HarnessData {
   history?: HarnessHistory
   shells?: HarnessShells
   memory: {
+    /** The knowledge base — what was learned about the systems, as opposed to
+     *  `learned`, which is what usage taught the tool about itself. */
+    findings?: {
+      items: { n: string; sc: string; c: string; s: string; sup: string | null
+               p: string[]; t: string[] }[]
+      counts: Record<string, number>
+    }
     learned: HarnessLearned[]
     projects: Record<string, [string, number][]>
     instructions: { tok: number; lines: number; proj: string; file: string }[]
