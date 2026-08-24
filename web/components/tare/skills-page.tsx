@@ -305,7 +305,7 @@ export function SkillsPage() {
     return <Unreachable />
   }
   if (!data) {
-    return <div className="p-6 text-[11px] font-mono" style={{ color: COLORS.textMuted }}>reading…</div>
+    return <div className="p-6 text-[14px] font-mono" style={{ color: COLORS.textMuted }}>reading…</div>
   }
 
   const domainCounts = new Map<string, number>()
@@ -332,7 +332,7 @@ export function SkillsPage() {
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className="px-2 py-0.5 rounded text-[10px] font-mono"
+            className="px-2 py-0.5 rounded text-[13px] font-mono"
             style={{
               background: filter === f ? COLORS.holoBright : 'transparent',
               color: filter === f ? COLORS.void : COLORS.textMuted,
@@ -345,16 +345,19 @@ export function SkillsPage() {
           value={query}
           onChange={e => setQuery(e.target.value)}
           placeholder="search capabilities…"
-          className="px-2 py-0.5 rounded text-[10px] font-mono"
+          className="px-2 py-0.5 rounded text-[13px] font-mono"
           style={{ background: 'transparent', color: COLORS.textPrimary,
-                   border: `1px solid ${COLORS.holoBg10}`, outline: 'none', minWidth: 190 }}
+                   border: `1px solid ${COLORS.holoBg10}`, minWidth: 190 }}
+          onFocus={e => { e.currentTarget.style.outline = `2px solid ${COLORS.holoBright}`
+                          e.currentTarget.style.outlineOffset = '1px' }}
+          onBlur={e => { e.currentTarget.style.outline = 'none' }}
         />
         <button
           onClick={resetView}
-          className="px-2 py-0.5 rounded text-[10px] font-mono"
+          className="px-2 py-0.5 rounded text-[13px] font-mono"
           style={{ background: 'transparent', color: COLORS.textMuted, border: `1px solid ${COLORS.holoBg10}` }}
         >reset view</button>
-        <span className="text-[10px] font-mono" style={{ color: COLORS.textMuted }}>
+        <span className="text-[13px] font-mono" style={{ color: COLORS.textMuted }}>
           {zoomLabel} · scroll to zoom · drag to pan · click a node · ring = used · size = tokens
         </span>
       </div>
@@ -365,7 +368,7 @@ export function SkillsPage() {
       <div className="flex gap-1.5 items-center flex-wrap">
         <button
           onClick={() => setDomain(null)}
-          className="px-2 py-0.5 rounded text-[10px] font-mono"
+          className="px-2 py-0.5 rounded text-[13px] font-mono"
           style={{
             background: domain === null ? COLORS.holoBright : 'transparent',
             color: domain === null ? COLORS.void : COLORS.textMuted,
@@ -379,7 +382,7 @@ export function SkillsPage() {
             <button
               key={name}
               onClick={() => setDomain(on ? null : name)}
-              className="px-2 py-0.5 rounded text-[10px] font-mono flex items-center gap-1.5"
+              className="px-2 py-0.5 rounded text-[13px] font-mono flex items-center gap-1.5"
               style={{
                 background: on ? `${hue}22` : 'transparent',
                 color: on ? hue : COLORS.textMuted,
@@ -402,18 +405,18 @@ export function SkillsPage() {
                 className="w-full block" style={{ cursor: 'grab', touchAction: 'none' }} />
         {picked && (
           <div className="absolute top-3 right-3 p-3 rounded glass-card" style={{ width: 280 }}>
-            <div className="text-[11px] font-mono" style={{ color: COLORS.textPrimary }}>{picked.n}</div>
-            <div className="text-[9px] font-mono mb-1" style={{ color: COLORS.textMuted }}>
+            <div className="text-[14px] font-mono" style={{ color: COLORS.textPrimary }}>{picked.n}</div>
+            <div className="text-[12px] font-mono mb-1" style={{ color: COLORS.textMuted }}>
               {picked.k} · {picked.s} · {picked.t} tok · {picked.u} use{picked.u === 1 ? '' : 's'}
             </div>
             {/* The deciding term is shown, not just the domain: grouping by
                 keyword gets things wrong, and a wrong grouping you can see the
                 reason for is one you can go and fix. */}
-            <div className="text-[9px] font-mono mb-1"
+            <div className="text-[12px] font-mono mb-1"
                  style={{ color: DOMAIN_COLORS[picked.d] ?? DOMAIN_COLORS.other }}>
               {picked.d}{picked.dw ? ` · matched “${picked.dw}”` : ' · nothing matched'}
             </div>
-            {picked.p && <div className="text-[10px]" style={{ color: COLORS.textMuted }}>{picked.p}</div>}
+            {picked.p && <div className="text-[13px]" style={{ color: COLORS.textMuted }}>{picked.p}</div>}
 
             {/* Where it lives, and a way in. The path is the answer to "which
                 file do I edit"; the button saves the round trip through a
@@ -423,7 +426,7 @@ export function SkillsPage() {
               <div className="mt-2 flex flex-col gap-1">
                 <button
                   onClick={() => { navigator.clipboard?.writeText(picked.f); setCopied(picked.i) }}
-                  className="text-left text-[9px] font-mono break-all"
+                  className="text-left text-[12px] font-mono break-all"
                   style={{ color: COLORS.textMuted, background: 'transparent',
                            border: 'none', padding: 0, cursor: 'pointer' }}
                   title="click to copy the path"
@@ -433,26 +436,26 @@ export function SkillsPage() {
                 <div className="flex gap-1">
                   <button
                     onClick={() => openCapability(picked.i, setOpenResult)}
-                    className="px-1.5 py-0.5 rounded text-[9px] font-mono"
+                    className="px-1.5 py-0.5 rounded text-[12px] font-mono"
                     style={{ background: 'transparent', color: COLORS.textPrimary,
                              border: `1px solid ${COLORS.holoBg10}`, cursor: 'pointer' }}
                   >open</button>
                   {picked.pl && (
-                    <span className="px-1.5 py-0.5 rounded text-[9px] font-mono"
+                    <span className="px-1.5 py-0.5 rounded text-[12px] font-mono"
                           style={{ color: COLORS.tool, border: `1px solid ${COLORS.holoBg10}` }}>
                       {picked.pl} plugin
                     </span>
                   )}
                 </div>
                 {openResult && (
-                  <div className="text-[9px] font-mono" style={{ color: COLORS.textMuted }}>
+                  <div className="text-[12px] font-mono" style={{ color: COLORS.textMuted }}>
                     {openResult}
                   </div>
                 )}
               </div>
             )}
             {outs.length > 0 && (
-              <ul className="mt-2 text-[9px] font-mono list-none p-0" style={{ color: COLORS.textMuted }}>
+              <ul className="mt-2 text-[12px] font-mono list-none p-0" style={{ color: COLORS.textMuted }}>
                 {outs.slice(0, 8).map(e => <li key={e.d}>routes to {byId.get(e.d)?.n ?? e.d}</li>)}
                 {outs.length > 8 && <li>… {outs.length - 8} more</li>}
               </ul>
@@ -494,10 +497,10 @@ export function Stats({ items }: { items: [string, string][] }) {
     <div className="flex flex-wrap gap-4">
       {items.map(([k, v]) => (
         <div key={k}>
-          <div className="text-[9px] font-mono tracking-wider" style={{ color: COLORS.textMuted }}>
+          <div className="text-[12px] font-mono tracking-wider" style={{ color: COLORS.textMuted }}>
             {k.toUpperCase()}
           </div>
-          <div className="text-[15px] font-mono" style={{ color: COLORS.textPrimary }}>{v}</div>
+          <div className="text-[22px] font-mono" style={{ color: COLORS.textPrimary }}>{v}</div>
         </div>
       ))}
     </div>
@@ -506,7 +509,7 @@ export function Stats({ items }: { items: [string, string][] }) {
 
 export function Unreachable() {
   return (
-    <div className="p-6 text-[11px] font-mono leading-relaxed" style={{ color: COLORS.textMuted }}>
+    <div className="p-6 text-[14px] font-mono leading-relaxed" style={{ color: COLORS.textMuted }}>
       tare console not reachable at {HARNESS_URL}
       <br /><br />
       start it with <span style={{ color: COLORS.textPrimary }}>tare console --start</span>

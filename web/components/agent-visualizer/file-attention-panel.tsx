@@ -78,12 +78,12 @@ export function FileAttentionPanel({ visible, fileAttention, onClose, onOpenFile
                 {/* Stats row */}
                 <div className="flex items-center gap-2 mt-1">
                   {file.reads > 0 && (
-                    <span className="text-[9px] font-mono" style={{ color: COLORS.holoBase + '80' }}>
+                    <span className="text-[9px] font-mono" style={{ color: COLORS.panelLabel }}>
                       {file.reads} read{file.reads > 1 ? 's' : ''}
                     </span>
                   )}
                   {file.edits > 0 && (
-                    <span className="text-[9px] font-mono" style={{ color: COLORS.tool + '80' }}>
+                    <span className="text-[9px] font-mono" style={{ color: COLORS.tool }}>
                       {file.edits} edit{file.edits > 1 ? 's' : ''}
                     </span>
                   )}

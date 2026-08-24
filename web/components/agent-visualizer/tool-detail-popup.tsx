@@ -31,7 +31,7 @@ export function ToolDetailPopup({ tool, position, onClose }: ToolDetailPopupProp
         <span className="text-[11px] font-mono font-semibold" style={{ color: COLORS.tool_calling }}>
           {tool.toolName}
         </span>
-        <span className="text-[9px] font-mono capitalize" style={{ color: stateColor + '90' }}>
+        <span className="text-[12px] font-mono capitalize" style={{ color: stateColor }}>
           {tool.state}
         </span>
       </PanelHeader>
@@ -45,7 +45,7 @@ export function ToolDetailPopup({ tool, position, onClose }: ToolDetailPopupProp
           compact={false}
         />
       ) : (
-        <div className="text-[10px] font-mono" style={{ color: COLORS.textPrimary + '90' }}>
+        <div className="text-[10px] font-mono" style={{ color: COLORS.textDim }}>
           {tool.args}
         </div>
       )}
@@ -57,7 +57,7 @@ export function ToolDetailPopup({ tool, position, onClose }: ToolDetailPopupProp
           style={{
             background: COLORS.resultBg,
             border: `1px solid ${COLORS.resultBorder}`,
-            color: COLORS.complete + '90',
+            color: COLORS.todoCompletedText,
           }}
         >
           <span className="opacity-50 mr-1">Result:</span>

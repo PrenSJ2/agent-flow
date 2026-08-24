@@ -137,7 +137,7 @@ export const TopBar = memo(function TopBar({
         <span>{agentCount} agents</span>
         <span>
           {formatTokens(totalTokens)} tokens
-          <span style={{ color: COLORS.complete + '65', marginLeft: 4 }}>
+          <span style={{ color: COLORS.costTextDim, marginLeft: 4 }}>
             ~${agentCost(totalTokens).toFixed(2)}
           </span>
         </span>

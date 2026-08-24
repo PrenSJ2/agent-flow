@@ -50,7 +50,7 @@ export function DiscoveryDetailPopup({ discovery, position, onClose }: Discovery
           style={{
             background: COLORS.holoBg03,
             border: `1px solid ${COLORS.holoBorder08}`,
-            color: COLORS.textPrimary + '90',
+            color: COLORS.textDim,
             maxHeight: 120,
             overflow: 'auto',
           }}

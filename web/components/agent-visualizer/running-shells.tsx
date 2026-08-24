@@ -39,7 +39,7 @@ export function RunningShells() {
     >
       <button
         onClick={() => setOpen(o => !o)}
-        className="px-2 py-1 rounded text-[10px] flex items-center gap-2"
+        className="px-2 py-1 rounded text-[13px] flex items-center gap-2"
         style={{
           background: COLORS.panelBg,
           border: `1px solid ${COLORS.holoBg10}`,
@@ -72,14 +72,14 @@ export function RunningShells() {
                     width: 7, height: 7, borderRadius: 2, flexShrink: 0,
                     background: resolveTabColor(project), display: 'inline-block',
                   }} />
-                  <span className="text-[10px]" style={{ color: resolveTabColor(project) }}>
+                  <span className="text-[13px]" style={{ color: resolveTabColor(project) }}>
                     {project}
                   </span>
                 </div>
                 {items
                   .sort((a, b) => b.secs - a.secs)
                   .map(item => (
-                    <div key={item.pid} className="flex gap-2 text-[9px]"
+                    <div key={item.pid} className="flex gap-2 text-[12px]"
                          style={{ color: COLORS.textMuted }}>
                       <span style={{ width: 46, flexShrink: 0, textAlign: 'right' }}>
                         {clock(item.secs)}
@@ -89,7 +89,7 @@ export function RunningShells() {
                   ))}
               </div>
             ))}
-          <div className="text-[9px]" style={{ color: COLORS.textMuted, opacity: 0.7 }}>
+          <div className="text-[12px]" style={{ color: COLORS.textMuted, opacity: 0.7 }}>
             by project — a session id is not recoverable from a process
             {shells.services > 0 && ` · ${shells.services} MCP service(s) not counted`}
           </div>

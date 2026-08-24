@@ -30,7 +30,7 @@ export function TareShell() {
     <button
       key={id}
       onClick={() => setView(id)}
-      className="px-3 py-1 text-[11px] font-mono tracking-wider transition-colors"
+      className="px-3 py-1 text-[14px] font-mono tracking-wider transition-colors"
       style={{
         background: view === id ? COLORS.holoBright : 'transparent',
         color: view === id ? COLORS.void : COLORS.textMuted,
@@ -48,7 +48,7 @@ export function TareShell() {
         className="flex items-center gap-1 px-2 py-1 flex-shrink-0"
         style={{ borderBottom: `1px solid ${COLORS.holoBg10}` }}
       >
-        <span className="text-[11px] font-mono mr-2 tracking-widest" style={{ color: COLORS.textMuted }}>
+        <span className="text-[14px] font-mono mr-2 tracking-widest" style={{ color: COLORS.textMuted }}>
           tare
         </span>
         {tab('agents', 'AGENTS')}

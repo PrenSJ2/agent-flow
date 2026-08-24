@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { COLORS } from '@/lib/colors'
+import { HEADING } from '@/lib/type'
 import { useHarness } from '@/hooks/use-harness'
 import { Stats, Unreachable } from './skills-page'
 
@@ -39,7 +40,7 @@ export function MemoryPage() {
 
   if (reachable === false) return <Unreachable />
   if (!data) {
-    return <div className="p-6 text-[11px] font-mono" style={{ color: COLORS.textMuted }}>reading…</div>
+    return <div className="p-6 text-[14px] font-mono" style={{ color: COLORS.textMuted }}>reading…</div>
   }
 
   const { index_tokens: indexTokens, event_counts: counts } = data.memory
@@ -76,11 +77,16 @@ export function MemoryPage() {
         value={query}
         onChange={e => setQuery(e.target.value)}
         placeholder="search findings, projects, capabilities, files…"
-        className="px-2 py-1 rounded text-[11px] font-mono w-full max-w-md"
+        className="px-2 py-1 rounded text-[14px] font-mono w-full max-w-md"
         style={{
           background: 'transparent', color: COLORS.textPrimary,
-          border: `1px solid ${COLORS.holoBg10}`, outline: 'none',
+          border: `1px solid ${COLORS.holoBg10}`,
         }}
+        // `outline: none` with nothing in its place is how a keyboard user
+        // loses track of where they are on the page entirely.
+        onFocus={e => { e.currentTarget.style.outline = `2px solid ${COLORS.holoBright}`
+                        e.currentTarget.style.outlineOffset = '1px' }}
+        onBlur={e => { e.currentTarget.style.outline = 'none' }}
       />
 
       <Stats items={[
@@ -92,7 +98,7 @@ export function MemoryPage() {
         ['instruction files', String(totalInstructions)],
       ]} />
       {needle && (
-        <div className="text-[10px] font-mono -mt-3" style={{ color: COLORS.textMuted }}>
+        <div className="text-[13px] font-mono -mt-3" style={{ color: COLORS.textMuted }}>
           {/* "finding" belongs to the knowledge base. What `learned` holds is
               what USAGE taught the tool about itself — calling both findings
               made this line report "0 finding(s)" with a finding on screen
@@ -108,13 +114,13 @@ export function MemoryPage() {
           someone actually comes here for. */}
       <section>
         <Heading>Findings — what has been learned</Heading>
-        <div className="text-[9px] font-mono mb-2" style={{ color: COLORS.textMuted }}>
+        <div className="text-[12px] font-mono mb-2" style={{ color: COLORS.textMuted }}>
           {Object.entries(findingCounts).map(([k, v]) => `${v} ${k}`).join(' · ') || 'none yet'}
           {' · '}search with <span style={{ color: COLORS.textPrimary }}>tare recall</span>
           {' · '}harvest more with <span style={{ color: COLORS.textPrimary }}>tare harvest</span>
         </div>
         {findings.length === 0 ? (
-          <div className="text-[10px] font-mono" style={{ color: COLORS.textMuted }}>
+          <div className="text-[13px] font-mono" style={{ color: COLORS.textMuted }}>
             {needle ? `nothing matching "${query}"` : 'nothing harvested yet — try `tare harvest --repo .`'}
           </div>
         ) : (
@@ -127,16 +133,16 @@ export function MemoryPage() {
                 borderLeft: `2px solid ${SCOPE_COLOR[f.sc] ?? COLORS.textMuted}`,
                 opacity: f.sup ? 0.6 : 1,
               }}>
-                <div className="text-[10px] font-mono truncate" style={{ color: COLORS.textPrimary }}>
+                <div className="text-[13px] font-mono truncate" style={{ color: COLORS.textPrimary }}>
                   {f.n}
                 </div>
-                <div className="text-[9px] font-mono mb-1" style={{ color: SCOPE_COLOR[f.sc] ?? COLORS.textMuted }}>
+                <div className="text-[12px] font-mono mb-1" style={{ color: SCOPE_COLOR[f.sc] ?? COLORS.textMuted }}>
                   {f.sc}
                   {f.c !== 'verified' && ` · ${f.c}`}
                   {f.sup && ` · superseded by ${f.sup}`}
                   {f.p.length > 0 && ` · ${f.p.join(', ')}`}
                 </div>
-                <div className="text-[10px]" style={{ color: COLORS.textMuted }}>{f.s}</div>
+                <div className="text-[13px]" style={{ color: COLORS.textMuted }}>{f.s}</div>
               </div>
             ))}
           </div>
@@ -146,7 +152,7 @@ export function MemoryPage() {
       <section>
         <Heading>Learned from use</Heading>
         {learned.length === 0 ? (
-          <div className="text-[10px] font-mono" style={{ color: COLORS.textMuted }}>
+          <div className="text-[13px] font-mono" style={{ color: COLORS.textMuted }}>
             {needle ? `nothing matching "${query}"` : 'nothing yet — it learns from lookups and activations'}
           </div>
         ) : (
@@ -154,12 +160,12 @@ export function MemoryPage() {
             {learned.map((item, i) => (
               <div key={`${item.kind}-${i}`} className="pl-2"
                    style={{ borderLeft: `2px solid ${COLORS.complete}` }}>
-                <div className="text-[11px] font-mono" style={{ color: COLORS.textPrimary }}>
+                <div className="text-[14px] font-mono" style={{ color: COLORS.textPrimary }}>
                   [{item.kind}] {item.subject}
                 </div>
-                <div className="text-[10px]" style={{ color: COLORS.textMuted }}>{item.detail}</div>
+                <div className="text-[13px]" style={{ color: COLORS.textMuted }}>{item.detail}</div>
                 {item.evidence.slice(0, 3).map((e, j) => (
-                  <div key={j} className="text-[9px] font-mono" style={{ color: COLORS.textMuted }}>· {e}</div>
+                  <div key={j} className="text-[12px] font-mono" style={{ color: COLORS.textMuted }}>· {e}</div>
                 ))}
               </div>
             ))}
@@ -172,7 +178,7 @@ export function MemoryPage() {
         <div className="flex flex-col gap-1">
           {weights.map(w => (
             <div key={w.label} className="flex items-center gap-3">
-              <div className="text-[10px] font-mono truncate" style={{ width: 240, color: w.own ? COLORS.textPrimary : COLORS.textMuted }}>
+              <div className="text-[13px] font-mono truncate" style={{ width: 240, color: w.own ? COLORS.textPrimary : COLORS.textMuted }}>
                 {w.label}
               </div>
               <div className="flex-1 h-3 rounded overflow-hidden" style={{ background: COLORS.holoBg10 }}>
@@ -181,13 +187,13 @@ export function MemoryPage() {
                   background: w.own ? COLORS.complete : COLORS.tool,
                 }} />
               </div>
-              <div className="text-[10px] font-mono" style={{ color: COLORS.textMuted, width: 70, textAlign: 'right' }}>
+              <div className="text-[13px] font-mono" style={{ color: COLORS.textMuted, width: 70, textAlign: 'right' }}>
                 {w.tok.toLocaleString()}
               </div>
             </div>
           ))}
         </div>
-        <div className="text-[9px] font-mono mt-1" style={{ color: COLORS.textMuted }}>
+        <div className="text-[12px] font-mono mt-1" style={{ color: COLORS.textMuted }}>
           a project&apos;s instruction file loads on every turn in that project, exactly like the index above
         </div>
       </section>
@@ -195,18 +201,18 @@ export function MemoryPage() {
       <section>
         <Heading>What each project leans on</Heading>
         {ranked.length === 0 && (
-          <div className="text-[10px] font-mono mb-2" style={{ color: COLORS.textMuted }}>
+          <div className="text-[13px] font-mono mb-2" style={{ color: COLORS.textMuted }}>
             no project matching &quot;{query}&quot;
           </div>
         )}
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))' }}>
           {ranked.map(p => (
             <div key={p.name} className="p-2 rounded" style={{ border: `1px solid ${COLORS.holoBg10}` }}>
-              <div className="text-[10px] font-mono mb-1 truncate" style={{ color: COLORS.textPrimary }}>
+              <div className="text-[13px] font-mono mb-1 truncate" style={{ color: COLORS.textPrimary }}>
                 {shortProj(p.name)}
               </div>
               {p.uses.slice(0, 5).map(([n, c]) => (
-                <div key={n} className="flex justify-between text-[10px]" style={{ color: COLORS.textMuted }}>
+                <div key={n} className="flex justify-between text-[13px]" style={{ color: COLORS.textMuted }}>
                   <span className="truncate mr-2">{n.replace(/^superpowers:/, '')}</span>
                   <span className="font-mono">{c}</span>
                 </div>
@@ -228,8 +234,16 @@ const SCOPE_COLOR: Record<string, string> = {
 
 function Heading({ children }: { children: React.ReactNode }) {
   return (
-    <div className="text-[10px] font-mono tracking-wider mb-2" style={{ color: COLORS.textMuted }}>
-      {String(children).toUpperCase()}
-    </div>
+    // Sentence case, no tracking, and a real heading element.
+    //
+    // This component used to uppercase every section title with
+    // `tracking-wider`, which put a small tracked eyebrow above FINDINGS,
+    // LEARNED FROM USE and LOADED EVERY TURN — the 2023 kicker trope,
+    // generated BY A COMPONENT so it appeared on every section by
+    // construction. Size and colour separate sections perfectly well without
+    // shouting, and `h2` gives the page a heading outline it never had.
+    <h2 className={`${HEADING} mb-2`} style={{ color: COLORS.textPrimary }}>
+      {children}
+    </h2>
   )
 }

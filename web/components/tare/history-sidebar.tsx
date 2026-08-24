@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { COLORS } from '@/lib/colors'
+import { HEADING } from '@/lib/type'
 import { DOMAIN_COLORS } from './skills-page'
 import type { HarnessHistory, HarnessHistoryEntry, HarnessNode } from '@/hooks/use-harness'
 
@@ -38,10 +39,10 @@ export function HistorySidebar({
       style={{ width: 268, flexShrink: 0, borderLeft: `1px solid ${COLORS.holoBg10}` }}
     >
       <div className="px-3 pt-2">
-        <div className="text-[10px] font-mono tracking-wider" style={{ color: COLORS.textMuted }}>
-          HISTORY
+        <div className={`${HEADING} font-mono`} style={{ color: COLORS.textPrimary }}>
+          History
         </div>
-        <div className="text-[9px] font-mono mt-1" style={{ color: COLORS.textMuted }}>
+        <div className="text-[12px] font-mono mt-1" style={{ color: COLORS.textMuted }}>
           {counts.own} yours · {counts.from_plugins} from plugins
         </div>
       </div>
@@ -51,7 +52,7 @@ export function HistorySidebar({
           <button
             key={key}
             onClick={() => setTab(key)}
-            className="px-1.5 py-0.5 rounded text-[9px] font-mono"
+            className="px-1.5 py-0.5 rounded text-[12px] font-mono"
             style={{
               background: tab === key ? COLORS.holoBright : 'transparent',
               color: tab === key ? COLORS.void : COLORS.textMuted,
@@ -63,13 +64,13 @@ export function HistorySidebar({
         ))}
       </div>
 
-      <div className="text-[9px] px-3 leading-relaxed" style={{ color: COLORS.textMuted }}>
+      <div className="text-[12px] px-3 leading-relaxed" style={{ color: COLORS.textMuted }}>
         {TABS[tab].blurb}
       </div>
 
       <div className="flex-1 overflow-auto px-3 pb-3 flex flex-col gap-1.5">
         {rows.length === 0 && (
-          <div className="text-[9px] font-mono" style={{ color: COLORS.textMuted }}>
+          <div className="text-[12px] font-mono" style={{ color: COLORS.textMuted }}>
             nothing recorded
           </div>
         )}
@@ -141,18 +142,18 @@ function Row({
           width: 6, height: 6, borderRadius: '50%', background: hue,
           display: 'inline-block', flexShrink: 0,
         }} />
-        <span className="text-[10px] font-mono truncate" style={{ color: COLORS.textPrimary }}>
+        <span className="text-[13px] font-mono truncate" style={{ color: COLORS.textPrimary }}>
           {entry.n}
         </span>
         {entry.s !== 'live' && (
-          <span className="text-[8px] font-mono" style={{ color: COLORS.idle }}>{entry.s}</span>
+          <span className="text-[12px] font-mono" style={{ color: COLORS.idle }}>{entry.s}</span>
         )}
       </div>
-      <div className="text-[9px] font-mono" style={{ color: COLORS.textMuted }}>
+      <div className="text-[12px] font-mono" style={{ color: COLORS.textMuted }}>
         {when}{entry.pl ? ` · ${entry.pl}` : ''}
       </div>
       {last && (
-        <div className="text-[9px] font-mono truncate" style={{ color: COLORS.textMuted }}>
+        <div className="text-[12px] font-mono truncate" style={{ color: COLORS.textMuted }}>
           {entry.edit_count}× · {last.tool} in {shortProject(last.project)}
         </div>
       )}

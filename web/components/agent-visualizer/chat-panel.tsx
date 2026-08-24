@@ -45,7 +45,7 @@ export function AgentChatPanel({
           <span className="text-[10px] font-mono tracking-wider" style={{ color: COLORS.textPrimary }}>
             {agentName.toUpperCase()}
           </span>
-          <span className="text-[9px] font-mono capitalize" style={{ color: stateColor + '90' }}>
+          <span className="text-[12px] font-mono capitalize" style={{ color: stateColor }}>
             {agentState}
           </span>
         </PanelHeader>

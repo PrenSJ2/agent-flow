@@ -42,9 +42,25 @@ export const COLORS = {
 
   // UI Chrome
   nodeInterior: 'rgba(10, 15, 40, 0.5)',
-  textPrimary: '#aaeeff',
-  textDim: '#66ccff90',
-  textMuted: '#66ccff50',
+
+  // ─── Text ramp ────────────────────────────────────────────────────────────
+  //
+  // Opaque steps, not alpha over the background.
+  //
+  // Every base colour here already passes comfortably at full strength --
+  // #66ccff is 11.25:1 on the void. What failed was making text "secondary"
+  // by lowering its opacity: #66ccff50 lands at 1.97:1, under half the AA
+  // floor, and it carried most of the secondary text in the app. Measured on
+  // the running UI, 140 text nodes failed WCAG AA and all of them traced back
+  // to six alpha-suffixed tokens.
+  //
+  // Alpha is also unverifiable: the contrast depends on whatever happens to be
+  // behind the text, so it cannot be checked once and trusted. These are fixed
+  // values with the ratio recorded beside them.
+  textPrimary: '#d6f2ff',   // 17.4:1  — body, and anything that must be read
+  textDim: '#8fc4dd',       // 10.7:1  — secondary
+  textMuted: '#6ba0b8',     //  7.1:1  — metadata; still AAA, deliberately
+  textFaintest: '#5b8ea5',  //  5.7:1  — the dimmest step that is still AA
 
   // Glass card
   glassBg: 'rgba(10, 15, 30, 0.7)',
@@ -145,7 +161,7 @@ export const COLORS = {
 
   // Canvas drawing — cost labels
   costText: '#66ffaa',
-  costTextDim: '#66ffaa80',
+  costTextDim: '#7fd4a8',   // 9.9:1 — was #66ffaa80 at 3.08:1
   costPillBg: 'rgba(10, 20, 40, 0.75)',
   costPillStroke: 'rgba(102, 255, 170, 0.3)',
 
@@ -158,21 +174,21 @@ export const COLORS = {
   // User messages
   userMsgBg: 'rgba(255, 187, 68, 0.06)',
   userMsgBorder: 'rgba(255, 187, 68, 0.12)',
-  userLabel: '#ffbb4490',
+  userLabel: '#c08a2f',             // 5.6:1
   userText: '#ffcc66',
 
   // Assistant messages
-  assistantLabel: '#66ccff80',
-  assistantText: '#aaeeff',
+  assistantLabel: '#50a1c9',        // 7.0:1  (was 3.39:1)
+  assistantText: '#d6f2ff',         // 17.4:1
 
   // Thinking messages
   thinkingBgExpanded: 'rgba(180, 140, 255, 0.06)',
   thinkingBgCollapsed: 'rgba(180, 140, 255, 0.03)',
   thinkingBorder: 'rgba(180, 140, 255, 0.08)',
-  thinkingLabel: '#bb99ff70',
-  thinkingArrow: '#bb99ff55',
-  thinkingPreview: '#bb99ff',
-  thinkingTextExpanded: '#bb99ff80',
+  thinkingLabel: '#a688e3',         // 7.0:1  (was 2.46:1)
+  thinkingArrow: '#9277c7',         // 5.5:1  (was 1.85:1)
+  thinkingPreview: '#c8b0f5',       // 9.0:1
+  thinkingTextExpanded: '#a688e3',  // 7.0:1  (was 2.87:1)
   thinkingBorderLeft: 'rgba(180, 140, 255, 0.15)',
 
   // Tool call messages
@@ -184,9 +200,9 @@ export const COLORS = {
   toolResultBg: 'rgba(102, 255, 170, 0.04)',
   bashResultBorder: 'rgba(255, 187, 68, 0.1)',
   toolResultBorder: 'rgba(102, 255, 170, 0.08)',
-  bashResultText: '#aaeeff80',
-  toolResultText: '#66ffaa80',
-  textFaint: '#aaeeff60',
+  bashResultText: '#729faa',        // 7.0:1  (was 4.37:1)
+  toolResultText: '#44aa71',        // 7.0:1  (was 4.35:1)
+  textFaint: '#9dc4d6',     // 9.3:1 — was #aaeeff60, unreadable
 
   // Search highlight
   searchHighlightBg: 'rgba(255,187,68,0.3)',
@@ -202,17 +218,17 @@ export const COLORS = {
   // ─── Tool content colors ────────────────────────────────────────────────────
 
   filePathActive: '#66ccff',
-  filePathInactive: '#66ccff90',
+  filePathInactive: '#50a1c9',      // 7.0:1  (was 4.00:1)
   todoCompleted: '#66ffaa',
-  todoCompletedText: '#66ffaa90',
-  todoPending: '#66ccff60',
-  contentDim: '#aaeeff90',
-  searchIcon: '#66ccff60',
+  todoCompletedText: '#44aa71',     // 7.0:1  (was 5.24:1)
+  todoPending: '#468db0',           // 5.5:1  (was 2.39:1)
+  contentDim: '#729faa',            // 7.0:1  (was 5.26:1)
+  searchIcon: '#468db0',            // 5.5:1  (was 2.39:1)
 
   // ─── Panel header / chrome text ─────────────────────────────────────────────
 
-  panelLabel: '#66ccff90',
-  panelLabelDim: '#66ccff65',
+  panelLabel: '#50a1c9',            // 7.0:1  (was 4.00:1)
+  panelLabelDim: '#468db0',         // 5.5:1  (was 2.53:1)
   scrollBtnText: '#66ccff',
   scrollbarThumb: 'rgba(100,200,255,0.15)',
 } as const
