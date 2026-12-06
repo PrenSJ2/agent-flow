@@ -60,7 +60,13 @@ export function PromptBox() {
           <Answer
             outcome={answer.outcome}
             onDismiss={() => setAnswer(null)}
-            onTarget={target => send({ ...answer.request, target })}
+            launch={launch}
+            // The prompt is the one that was asked about; `launch` is NOT taken
+            // from that request. It is whatever the checkbox says now, and the
+            // checkbox went back to off when the answer arrived, so a button
+            // that carries only a project's name cannot start a session unless
+            // launch has been ticked again in plain sight.
+            onTarget={target => send({ prompt: answer.request.prompt, target, launch })}
           />
         )}
 
@@ -118,8 +124,10 @@ export function PromptBox() {
   )
 }
 
-function Answer({ outcome, onDismiss, onTarget }: {
+function Answer({ outcome, launch, onDismiss, onTarget }: {
   outcome: PromptOutcome
+  /** The launch checkbox as it stands, which is what a candidate click sends. */
+  launch: boolean
   onDismiss: () => void
   onTarget: (project: string) => void
 }) {
@@ -194,12 +202,17 @@ function Answer({ outcome, onDismiss, onTarget }: {
               with the target named, which the router does not second-guess. */}
           {route.kind === 'ambiguous' && route.candidates.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span style={{ color: COLORS.textMuted }}>send it to</span>
+              <span style={{ color: launch ? COLORS.waiting_permission : COLORS.textMuted }}>
+                {launch ? 'route it and launch a session in' : 'route it to (nothing starts)'}
+              </span>
               {route.candidates.map(candidate => (
                 <button
                   key={candidate.name}
                   onClick={() => onTarget(candidate.name)}
                   title={candidate.why}
+                  aria-label={launch
+                    ? `route it to ${candidate.name} and launch a session`
+                    : `route it to ${candidate.name}, starting nothing`}
                   className={`${TYPE.micro} px-1.5 py-0.5 rounded`}
                   style={{
                     background: 'transparent', color: COLORS.textPrimary,

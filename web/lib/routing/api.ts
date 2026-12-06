@@ -28,6 +28,8 @@ export type RoutesStatus =
   | 'ok'
   /** The console is up but has no `/api/routes`: it predates routing. */
   | 'no-api'
+  /** The console has the API -- it answered earlier -- and this read failed. */
+  | 'failed'
   /** Nothing is listening on the console's port. */
   | 'no-console'
   /** Built-in sample records, asked for with `?routes=fixture`. */
@@ -56,15 +58,41 @@ async function consoleIsUp(fetchImpl: Fetch): Promise<boolean> {
   }
 }
 
-/** The recent routes, or an empty list labelled with why there are none. */
-export async function loadRoutes(fetchImpl: Fetch): Promise<RoutesResult> {
+/**
+ * Whether the console has the routing API, asked the only way a page can.
+ *
+ * A reply the page is not allowed to read says nothing about its status: the
+ * console's 404 for an unknown path, its 403 from the Origin guard and its 500
+ * all arrive without a CORS header and look identical. What CAN be read is a
+ * success, so the question is put to an endpoint that succeeds when routing is
+ * there: `/api/routes` answering means `/api/prompt` exists too.
+ */
+async function routingApiAnswers(fetchImpl: Fetch): Promise<boolean> {
+  try {
+    return (await fetchImpl(`${CONSOLE_URL}/api/routes?limit=1`, { cache: 'no-store' })).ok
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The recent routes, or an empty list labelled with why there are none.
+ *
+ * `answeredBefore` is whether this console has already served the routes once.
+ * An unreadable reply from a console that has the API is a failure on its
+ * side, not a console that predates routing, and only the caller's memory can
+ * tell those apart.
+ */
+export async function loadRoutes(fetchImpl: Fetch, answeredBefore = false): Promise<RoutesResult> {
+  const missing: RoutesStatus = answeredBefore ? 'failed' : 'no-api'
   try {
     const res = await fetchImpl(`${CONSOLE_URL}/api/routes?limit=${ROUTE_LIMIT}`, { cache: 'no-store' })
     if (res.ok) return { status: 'ok', routes: normaliseRoutes(await res.json()) }
-    // An answer, and it is not the routes: the endpoint is not there.
-    return { status: 'no-api', routes: [] }
+    // An answer, and it is not the routes. Only a 404 says the endpoint is
+    // not there; anything else is the endpoint failing.
+    return { status: res.status === 404 ? missing : 'failed', routes: [] }
   } catch {
-    return { status: (await consoleIsUp(fetchImpl)) ? 'no-api' : 'no-console', routes: [] }
+    return { status: (await consoleIsUp(fetchImpl)) ? missing : 'no-console', routes: [] }
   }
 }
 
@@ -74,6 +102,7 @@ export function statusLabel(status: RoutesStatus, count: number): string {
     case 'loading': return 'reading routes'
     case 'ok': return count === 0 ? 'no prompts routed yet' : `${count} recent route${count === 1 ? '' : 's'}`
     case 'no-api': return 'this tare console has no routing API'
+    case 'failed': return 'the tare console could not read the routes'
     case 'no-console': return 'tare console not running'
     case 'fixture': return `${count} sample routes (fixture)`
   }
@@ -85,6 +114,9 @@ export function statusHelp(status: RoutesStatus): string {
     case 'no-api':
       return `The tare console at ${CONSOLE_URL} answered, but it has no /api/routes or /api/prompt. `
         + 'It predates routing: update tare and restart the console.'
+    case 'failed':
+      return `The tare console at ${CONSOLE_URL} has the routing API but did not answer with the routes. `
+        + 'Its own output says why.'
     case 'no-console':
       return `Nothing is listening at ${CONSOLE_URL}. Start it with: tare console --start`
     case 'fixture':
@@ -114,13 +146,17 @@ export interface PromptRequest {
  * Whether a refusal is the API saying the router is not there to ask.
  *
  * The contract gives the answer no machine-readable code for this, only
- * `detail` text, so it is recognised by what such a message has to mention.
- * A miss costs nothing but the plainer heading: the detail is shown verbatim
- * either way.
+ * `detail` text, so it is recognised by what such a message has to mention:
+ * the router, and its absence. Two near misses are deliberately not it. A
+ * router that is in the build and failed to load is installed and broken, and
+ * the orchestrator being absent is a different part missing after the prompt
+ * WAS routed. A miss costs nothing but the plainer heading: the detail is
+ * shown verbatim either way.
  */
 export function saysRouterMissing(detail: string): boolean {
-  return /\b(router|orchestrator|swarm)\b/i.test(detail)
-    && /not installed|not available|unavailable|no module|missing|absent|cannot import|could not import/i.test(detail)
+  return /\brouter\b/i.test(detail)
+    && /not installed|not available|unavailable|no module|missing|absent/i.test(detail)
+    && !/did not load|failed to load|cannot import|could not import/i.test(detail)
 }
 
 /**
@@ -152,12 +188,18 @@ export async function sendPrompt(fetchImpl: Fetch, request: PromptRequest): Prom
     }
     answer = await res.json()
   } catch {
-    return {
-      state: 'unreachable',
-      message: (await consoleIsUp(fetchImpl))
-        ? 'This tare console has no prompt API. It predates routing: update tare and restart the console.'
-        : `The tare console is not running at ${CONSOLE_URL}. Start it with: tare console --start`,
+    // No readable answer. Three different things look like this to a page,
+    // and the routes endpoint is what separates the first from the second.
+    let message: string
+    if (await routingApiAnswers(fetchImpl)) {
+      message = 'The tare console has the prompt API but sent no answer this page can read: '
+        + 'it refused the request or failed while handling it. Its own output says which.'
+    } else if (await consoleIsUp(fetchImpl)) {
+      message = 'This tare console has no prompt API. It predates routing: update tare and restart the console.'
+    } else {
+      message = `The tare console is not running at ${CONSOLE_URL}. Start it with: tare console --start`
     }
+    return { state: 'unreachable', message }
   }
 
   const parsed = parseAnswer(answer)

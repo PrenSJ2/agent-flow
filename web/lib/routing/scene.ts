@@ -123,7 +123,10 @@ export function buildScene(routes: RouteRecord[], roots: CanvasRoot[]): Scene {
       projectOf(route.dispatch?.path),
       projectOf(route.path),
     ].filter(Boolean))
+    // A continued route is drawn to the session it continued. Only when that
+    // one is not on the canvas does it go to the fork, if the fork is.
     const root = matchRoot(path.sessionId, repos, roots)
+      ?? (path.forkId ? matchRoot(path.forkId, repos, roots) : null)
     if (!root) continue
     sessionNodeOf.set(route.id, root.id)
     // First writer wins, and routes are newest first: a session forked into

@@ -40,8 +40,13 @@ export interface RoutePath {
   tone: RouteTone
   /** One line for a list row. */
   outcome: string
-  /** The session at the end of the path, when its id is known. */
+  /**
+   * The session at the end of the path, when its id is known. For a
+   * `continue` this is the session that was continued, not the fork.
+   */
   sessionId: string | null
+  /** The fork a `continue` ran in, once its id is known. Null otherwise. */
+  forkId: string | null
   /** The project the path runs through, when it reaches one. */
   project: string | null
 }
@@ -69,6 +74,7 @@ export function describeRoute(route: RouteRecord): RoutePath {
         ? 'stopped at the router: no project fits'
         : `stopped at the router: ambiguous${names.length ? ` between ${names.join(', ')}` : ''}`,
       sessionId: null,
+      forkId: null,
       project: null,
     }
   }
@@ -93,7 +99,7 @@ export function describeRoute(route: RouteRecord): RoutePath {
       outcome: route.kind === 'new'
         ? `routed to a new project, ${where}; not launched`
         : `routed to ${where}; not launched`,
-      sessionId: null, project,
+      sessionId: null, forkId: null, project,
     }
   }
 
@@ -102,12 +108,22 @@ export function describeRoute(route: RouteRecord): RoutePath {
       hops: [first], reached: 'project', stoppedAt: 'project', stopReason: dispatch.reason,
       tone: 'stopped',
       outcome: `refused by ${where}'s orchestrator`,
-      sessionId: null, project,
+      sessionId: null, forkId: null, project,
     }
   }
 
-  const sessionId = route.session?.session_id ?? dispatch.session_id
+  // The two ids mean different things for the two actions. A `start` has one
+  // session: the dispatch may not know its id yet, and the session line does.
+  // A `continue` has two: the dispatch names the session that was continued,
+  // and the session line names the fork the prompt actually ran in (`claude
+  // --resume <continued> --fork-session`). "Continue session X" has to name
+  // the first, or it contradicts the command printed underneath it.
   const continued = dispatch.action === 'continue'
+  const recorded = route.session?.session_id ?? null
+  const sessionId = continued
+    ? dispatch.session_id ?? recorded
+    : recorded ?? dispatch.session_id
+  const forkId = continued && recorded && recorded !== sessionId ? recorded : null
   const target = sessionId ? `session ${shortSession(sessionId)}` : 'a session'
   const second: RouteHop = {
     from: 'project',
@@ -137,6 +153,6 @@ export function describeRoute(route: RouteRecord): RoutePath {
     reached: dispatch.applied ? 'session' : 'project',
     stoppedAt: null, stopReason: '',
     tone: dispatch.applied ? 'delivered' : 'waiting',
-    outcome, sessionId, project,
+    outcome, sessionId, forkId, project,
   }
 }

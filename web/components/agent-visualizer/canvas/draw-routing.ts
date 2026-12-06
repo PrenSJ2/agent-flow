@@ -273,7 +273,7 @@ export function drawRouting(
     y += 15
     // The empty states are said here, on the node, because with no routes and
     // no sessions this node is the only thing on the canvas to say them.
-    const quiet = status === 'no-api' || status === 'no-console'
+    const quiet = status === 'no-api' || status === 'no-console' || status === 'failed'
     label(ctx, statusLabel(status, routes.length), router.x, y, quiet ? COLORS.waiting_permission : COLORS.textMuted, LABEL_FONT, 260)
     if (stoppedHere.length > 0) {
       label(ctx, `${stoppedHere.length} stopped here`, router.x, y + 14, COLORS.error)

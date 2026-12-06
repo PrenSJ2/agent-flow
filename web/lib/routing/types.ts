@@ -158,21 +158,16 @@ export function normaliseRoute(raw: unknown): RouteRecord | null {
   }
 }
 
-/** The `routes` list of a `GET /api/routes` body, newest first. */
+/**
+ * The `routes` list of a `GET /api/routes` body, in the order it came.
+ *
+ * That order is `routelog.recent`'s, newest first, and it is kept: the log is
+ * the authority on which route is the latest, and re-sorting here by comparing
+ * timestamps as text would disagree with it the day two writers format a time
+ * differently.
+ */
 export function normaliseRoutes(body: unknown): RouteRecord[] {
-  const routes = list(obj(body)?.routes)
+  return list(obj(body)?.routes)
     .map(normaliseRoute)
     .filter((route): route is RouteRecord => route !== null)
-  return sortNewestFirst(routes)
-}
-
-/**
- * Newest first, by the routed line's timestamp.
- *
- * Sorted here rather than trusting the order on the wire: the log is appended
- * to by three writers, and "the latest route" decides which prompt is shown
- * travelling.
- */
-export function sortNewestFirst(routes: RouteRecord[]): RouteRecord[] {
-  return [...routes].sort((a, b) => (b.at < a.at ? -1 : b.at > a.at ? 1 : 0))
 }

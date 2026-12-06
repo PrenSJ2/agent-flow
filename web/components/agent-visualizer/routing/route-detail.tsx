@@ -138,8 +138,9 @@ export function RouteDetail({ route }: { route: RouteRecord }) {
       {second && (
         <Step title="3 · session" tone={second.done ? 'delivered' : 'waiting'}>
           {path.sessionId
-            ? <Fact name="session">{path.sessionId}</Fact>
+            ? <Fact name={path.forkId ? 'continued' : 'session'}>{path.sessionId}</Fact>
             : <div>{second.done ? 'started; its id is not recorded yet' : 'none: nothing was launched'}</div>}
+          {path.forkId && <Fact name="forked as">{path.forkId}</Fact>}
           {route.session?.transcript && <Fact name="transcript">{route.session.transcript}</Fact>}
         </Step>
       )}

@@ -1,7 +1,7 @@
 import type { RoutesStatus } from './api'
 import { hitTest, placeRouting, routingBounds, type Positions } from './layout'
 import { buildScene, parseRoot, EMPTY_SCENE, type CanvasRoot, type Scene } from './scene'
-import { sortNewestFirst, type RouteRecord } from './types'
+import type { RouteRecord } from './types'
 
 /**
  * The one place the routing view's state lives.
@@ -83,8 +83,14 @@ export const routingStore = {
    * worked.
    */
   upsertRoute(route: RouteRecord): void {
-    const rest = snapshot.routes.filter(existing => existing.id !== route.id)
-    commit({ routes: sortNewestFirst([route, ...rest]) })
+    // A route already listed is replaced where it is; a new one is the
+    // newest, so it goes first. The next poll brings the log's own order.
+    const known = snapshot.routes.some(existing => existing.id === route.id)
+    commit({
+      routes: known
+        ? snapshot.routes.map(existing => (existing.id === route.id ? route : existing))
+        : [route, ...snapshot.routes],
+    })
   },
 
   select(selection: RoutingSelection): void {

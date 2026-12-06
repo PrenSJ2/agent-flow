@@ -19,8 +19,14 @@ export function useRouting(): RoutingSnapshot {
   return useSyncExternalStore(routingStore.subscribe, routingStore.get, routingStore.get)
 }
 
+/** Whether this console has served the routes once: see `loadRoutes`. */
+let answeredBefore = false
+
 async function refresh(): Promise<void> {
-  const result = await loadRoutes((input, init) => fetch(input, init))
+  const result = await loadRoutes((input, init) => fetch(input, init), answeredBefore)
+  if (result.status === 'ok') answeredBefore = true
+  // A console that is gone may come back as an older one.
+  else if (result.status === 'no-console') answeredBefore = false
   routingStore.setRoutes(result.status, result.routes)
 }
 

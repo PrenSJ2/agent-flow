@@ -61,10 +61,17 @@ test('the fixture carries every field of the merged record', () => {
   assert.equal(FIXTURE_ROUTES.length, raw.length, 'the normaliser dropped a fixture record')
 })
 
-test('routes come out newest first whatever order the wire had', () => {
-  const reversed = { routes: [...(FIXTURE_BODY as { routes: unknown[] }).routes].reverse() }
-  assert.deepEqual(normaliseRoutes(reversed).map(r => r.id), FIXTURE_ROUTES.map(r => r.id))
+test('routes keep the order the console sent, which is the log\'s newest first', () => {
+  const wire = (FIXTURE_BODY as { routes: { id: string }[] }).routes
+  assert.deepEqual(FIXTURE_ROUTES.map(r => r.id), wire.map(r => r.id))
   assert.equal(FIXTURE_ROUTES[0].id, CONTINUED)
+  // Not re-sorted by comparing timestamps as text: `+00:00` and `Z` are the
+  // same instant and sort differently, and the log already knows the order.
+  const mixed = { routes: [
+    { id: 'newer', kind: 'project', project: 'tare', at: '2026-12-06T10:00:01+00:00' },
+    { id: 'older', kind: 'project', project: 'tare', at: '2026-12-06T10:00:00Z' },
+  ] }
+  assert.deepEqual(normaliseRoutes(mixed).map(r => r.id), ['newer', 'older'])
 })
 
 test('a record with fields missing degrades instead of throwing', () => {
@@ -103,15 +110,22 @@ test('a dispatch with an unknown action is not drawn as one of the known ones', 
 
 // ── The journey ─────────────────────────────────────────────────────────────
 
-test('a continued route runs router -> project -> the forked session', () => {
+test('a continued route names the session it continued, and the fork beside it', () => {
   const path = describeRoute(byId(CONTINUED))
   assert.deepEqual(path.hops.map(h => `${h.from}>${h.to}`), ['router>project', 'project>session'])
   assert.equal(path.reached, 'session')
   assert.equal(path.stoppedAt, null)
   assert.equal(path.tone, 'delivered')
-  // The session line names the fork; the dispatch names the session forked
-  // from. The fork is where the prompt went.
-  assert.equal(path.sessionId, 'c90d2b17-3e5f-4a61-b7d8-0f1e2d3c4b5a')
+  // The dispatch names the session continued; the session line names the
+  // fork. "Continue session X" is about the first, as the command is.
+  assert.equal(path.sessionId, '7f3a1c22-9d4e-4b0a-8c11-5e2f6a7b8c9d')
+  assert.equal(path.forkId, 'c90d2b17-3e5f-4a61-b7d8-0f1e2d3c4b5a')
+  assert.equal(path.hops[1].label, 'continue session 7f3a1c22')
+  assert.equal(path.outcome, 'continued session 7f3a1c22 in tare')
+  assert.match(byId(CONTINUED).dispatch!.command.join(' '), /--resume 7f3a1c22-/)
+  // A start has one session, and no fork.
+  assert.equal(describeRoute(byId(STARTED)).forkId, null)
+  assert.equal(describeRoute(byId(STARTED)).sessionId, byId(STARTED).session!.session_id)
   assert.equal(path.hops[0].reason, 'the prompt names the prompt hook, which lives in tare')
   assert.match(path.hops[1].reason, /continues it, as a fork/)
 })
@@ -197,14 +211,27 @@ test('a session in its own worktree is filed under its route\'s project', () => 
 test('two canvas sessions sharing a prefix in other repositories are not guessed between', () => {
   const roots = [parseRoot('alpha#c90d/orchestrator')!, parseRoot('beta#c90d/orchestrator')!]
   const scene = buildScene([byId(CONTINUED)], roots)
-  assert.equal(scene.routes[0].sessionNode, ghostNode('c90d2b17-3e5f-4a61-b7d8-0f1e2d3c4b5a'))
+  assert.equal(scene.routes[0].sessionNode, ghostNode('7f3a1c22-9d4e-4b0a-8c11-5e2f6a7b8c9d'))
+})
+
+test('a continued route is drawn to the live session it continued, not to a stand-in for the fork', () => {
+  const live = parseRoot('tare#7f3a/orchestrator')!
+  const scene = buildScene([byId(CONTINUED)], [live])
+  assert.equal(scene.routes[0].sessionNode, live.id)
+  assert.equal(scene.ghosts.length, 0)
+  // With the fork on the canvas as well, it is still the continued session.
+  const both = buildScene([byId(CONTINUED)], [parseRoot('tare#c90d/orchestrator')!, live])
+  assert.equal(both.routes[0].sessionNode, live.id)
+  // Only the fork on the canvas: that is where the prompt is running.
+  const forkOnly = buildScene([byId(CONTINUED)], [parseRoot('tare#c90d/orchestrator')!])
+  assert.equal(forkOnly.routes[0].sessionNode, 'tare#c90d/orchestrator')
 })
 
 test('a session that is not on the canvas gets one stand-in, however many routes point at it', () => {
   const again = { ...byId(CONTINUED), id: 'again' }
   const scene = buildScene([byId(CONTINUED), again], [])
   assert.equal(scene.ghosts.length, 1)
-  assert.equal(scene.ghosts[0].label, 'c90d2b17')
+  assert.equal(scene.ghosts[0].label, '7f3a1c22')
   assert.equal(scene.ghosts[0].planned, false)
   assert.equal(scene.routes[0].sessionNode, scene.routes[1].sessionNode)
 })
@@ -408,6 +435,15 @@ test('a missing endpoint is an empty, labelled state, not an error', async () =>
   const readable404 = await loadRoutes(async () => json({}, 404))
   assert.deepEqual(readable404, { status: 'no-api', routes: [] })
 
+  // A console that has the API and fails is not one that predates routing.
+  const readable500 = await loadRoutes(async () => json({}, 500))
+  assert.deepEqual(readable500, { status: 'failed', routes: [] })
+  // An unreadable reply is only called a missing API on a console that has
+  // never served the routes.
+  assert.deepEqual(await loadRoutes(oldConsole, true), { status: 'failed', routes: [] })
+  assert.equal(statusLabel('failed', 0), 'the tare console could not read the routes')
+  assert.deepEqual(await loadRoutes(down, true), { status: 'no-console', routes: [] })
+
   const offline = await loadRoutes(down)
   assert.deepEqual(offline, { status: 'no-console', routes: [] })
   assert.equal(statusLabel(offline.status, 0), 'tare console not running')
@@ -443,7 +479,13 @@ test('the API reporting that the router is not installed gets a plain message', 
     state: 'declined', route: null, detail: 'swarm.router is not installed', routerMissing: true,
   })
   assert.ok(saysRouterMissing("the router is not available: No module named 'swarm.router'"))
-  assert.ok(saysRouterMissing('swarm.orchestrator is missing from this install'))
+  // The real console's own sentences (console.py, `_missing`).
+  assert.ok(saysRouterMissing('the router is not installed in this build (swarm.router is missing)'))
+  assert.ok(!saysRouterMissing(
+    "the router is in this build but did not load (ImportError: cannot import name 'ROUTE_PROMPT_SIGNATURE' from 'tare.mine')"),
+  'installed and broken is not "not installed"')
+  assert.ok(!saysRouterMissing('the orchestrator is not installed in this build (swarm.orchestrator is missing)'),
+    'the orchestrator being absent is not the router being absent')
   assert.ok(!saysRouterMissing('the prompt is empty'))
   assert.ok(!saysRouterMissing('prompt hook is not installed'), 'some other thing being absent is not the router')
 })
@@ -464,6 +506,18 @@ test('no prompt API and no console are told apart', async () => {
 
   const offline = await sendPrompt(down, { prompt: 'x' })
   assert.match(offline.state === 'unreachable' ? offline.message : '', /is not running at http:\/\/127\.0\.0\.1:4242/)
+
+  // The real console's 403 and 500 carry no CORS header, so the POST rejects
+  // exactly as a 404 does. The routes endpoint answering is what says the
+  // prompt API is there and this was a refusal or a failure.
+  const guarded: Fetch = async (input, init) => {
+    if (init?.method === 'POST') throw new TypeError('Failed to fetch')
+    return input.includes('/api/routes') ? json({ routes: [] }) : new Response(null, { status: 200 })
+  }
+  const refused = await sendPrompt(guarded, { prompt: 'x' })
+  assert.equal(refused.state, 'unreachable')
+  assert.match(refused.state === 'unreachable' ? refused.message : '', /has the prompt API but sent no answer/)
+  assert.doesNotMatch(refused.state === 'unreachable' ? refused.message : '', /predates routing/)
 
   const forbidden = await sendPrompt(async () => new Response('', { status: 403 }), { prompt: 'x' })
   assert.match(forbidden.state === 'unreachable' ? forbidden.message : '', /HTTP 403/)
