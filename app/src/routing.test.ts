@@ -1,0 +1,473 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { normaliseRoute, normaliseRoutes, type RouteRecord } from '../../web/lib/routing/types'
+import { describeRoute } from '../../web/lib/routing/route-path'
+import {
+  buildScene, compareRootsByProject, parseRoot, projectNode, ghostNode, ROUTER_NODE,
+} from '../../web/lib/routing/scene'
+import {
+  placeRouting, ringPositions, hitTest, routingBounds, ROUTING_GEOMETRY, type Point,
+} from '../../web/lib/routing/layout'
+import {
+  loadRoutes, sendPrompt, saysRouterMissing, statusLabel, CONSOLE_URL, type Fetch,
+} from '../../web/lib/routing/api'
+import { FIXTURE_BODY, FIXTURE_ROUTES } from '../../web/lib/routing/fixture'
+
+/**
+ * The routing view, below the pixels: reading a route record, grouping what
+ * goes on the canvas, and what is said when the console API is not there.
+ *
+ * The fixture is the contract's merged record written out once for each way a
+ * prompt's journey can end, so most of these read it by id.
+ */
+
+const byId = (id: string): RouteRecord => {
+  const route = FIXTURE_ROUTES.find(r => r.id === id)
+  assert.ok(route, `fixture has no route ${id}`)
+  return route
+}
+
+const CONTINUED = 'a41c09e2'
+const STARTED = 'b7e2d410'
+const PLANNED = 'c0513aa7'
+const ROUTED_ONLY = 'd96f0e3b'
+const NEW_PROJECT = 'e2a7c5d8'
+const AMBIGUOUS = 'f18b4c6e'
+const NONE = '0a93e7f1'
+const REFUSED = '1c4d8a25'
+
+// ── The record ──────────────────────────────────────────────────────────────
+
+test('the fixture carries every field of the merged record', () => {
+  const raw = (FIXTURE_BODY as { routes: Record<string, unknown>[] }).routes
+  const routed = ['id', 'at', 'prompt', 'kind', 'project', 'path', 'candidates', 'reason',
+    'knowledge', 'forced', 'stage', 'dispatch', 'session']
+  const dispatched = ['id', 'at', 'action', 'project', 'path', 'session_id', 'worktree', 'pid',
+    'reason', 'command', 'applied', 'stage']
+  for (const route of raw) {
+    assert.deepEqual(Object.keys(route).sort(), [...routed].sort(), `route ${route.id}`)
+    assert.equal(route.stage, 'routed')
+    const dispatch = route.dispatch as Record<string, unknown> | null
+    if (dispatch) {
+      assert.deepEqual(Object.keys(dispatch).sort(), [...dispatched].sort(), `dispatch ${route.id}`)
+      assert.equal(dispatch.stage, 'dispatched')
+    }
+    const session = route.session as Record<string, unknown> | null
+    if (session) {
+      assert.deepEqual(Object.keys(session).sort(), ['at', 'id', 'session_id', 'stage', 'transcript'])
+    }
+  }
+  assert.equal(FIXTURE_ROUTES.length, raw.length, 'the normaliser dropped a fixture record')
+})
+
+test('routes come out newest first whatever order the wire had', () => {
+  const reversed = { routes: [...(FIXTURE_BODY as { routes: unknown[] }).routes].reverse() }
+  assert.deepEqual(normaliseRoutes(reversed).map(r => r.id), FIXTURE_ROUTES.map(r => r.id))
+  assert.equal(FIXTURE_ROUTES[0].id, CONTINUED)
+})
+
+test('a record with fields missing degrades instead of throwing', () => {
+  const route = normaliseRoute({ id: 'x1', kind: 'project', project: 'tare' })
+  assert.ok(route)
+  assert.deepEqual(route.candidates, [])
+  assert.deepEqual(route.knowledge, [])
+  assert.equal(route.dispatch, null)
+  assert.equal(route.session, null)
+  assert.equal(route.forced, false)
+  assert.equal(describeRoute(route).outcome, 'routed to tare; not launched')
+})
+
+test('junk is dropped, and a body that is not the routes body is an empty list', () => {
+  assert.equal(normaliseRoute(null), null)
+  assert.equal(normaliseRoute({ kind: 'project' }), null, 'no id, nothing to key it by')
+  assert.deepEqual(normaliseRoutes({}), [])
+  assert.deepEqual(normaliseRoutes('<html>'), [])
+  assert.deepEqual(normaliseRoutes({ routes: [null, 3, { id: 'ok', kind: 'none' }] }).map(r => r.id), ['ok'])
+})
+
+test('a kind this UI does not know stops at the router and says so', () => {
+  const route = normaliseRoute({ id: 'x2', kind: 'teleport', project: 'tare', reason: 'because' })
+  assert.ok(route)
+  const path = describeRoute(route)
+  assert.equal(path.stoppedAt, 'router')
+  assert.match(route.reason, /unrecognised route kind "teleport": because/)
+})
+
+test('a dispatch with an unknown action is not drawn as one of the known ones', () => {
+  const route = normaliseRoute({ id: 'x3', kind: 'project', project: 'tare', dispatch: { action: 'migrate', applied: true } })
+  assert.ok(route)
+  assert.equal(route.dispatch, null)
+  assert.equal(describeRoute(route).tone, 'waiting')
+})
+
+// ── The journey ─────────────────────────────────────────────────────────────
+
+test('a continued route runs router -> project -> the forked session', () => {
+  const path = describeRoute(byId(CONTINUED))
+  assert.deepEqual(path.hops.map(h => `${h.from}>${h.to}`), ['router>project', 'project>session'])
+  assert.equal(path.reached, 'session')
+  assert.equal(path.stoppedAt, null)
+  assert.equal(path.tone, 'delivered')
+  // The session line names the fork; the dispatch names the session forked
+  // from. The fork is where the prompt went.
+  assert.equal(path.sessionId, 'c90d2b17-3e5f-4a61-b7d8-0f1e2d3c4b5a')
+  assert.equal(path.hops[0].reason, 'the prompt names the prompt hook, which lives in tare')
+  assert.match(path.hops[1].reason, /continues it, as a fork/)
+})
+
+test('a dry run reaches the project and plans the rest', () => {
+  const path = describeRoute(byId(PLANNED))
+  assert.equal(path.hops.length, 2)
+  assert.equal(path.hops[1].done, false)
+  assert.equal(path.reached, 'project')
+  assert.equal(path.stoppedAt, null, 'not launched is not refused')
+  assert.equal(path.tone, 'waiting')
+  assert.equal(path.outcome, 'would start a session in homelab; not launched')
+})
+
+test('a route sent with launch off waits at the project', () => {
+  const path = describeRoute(byId(ROUTED_ONLY))
+  assert.equal(path.hops.length, 1)
+  assert.equal(path.reached, 'project')
+  assert.equal(path.stoppedAt, null)
+  assert.equal(path.tone, 'waiting')
+})
+
+test('ambiguous and none stop at the router, with the router\'s reason', () => {
+  const ambiguous = describeRoute(byId(AMBIGUOUS))
+  assert.equal(ambiguous.stoppedAt, 'router')
+  assert.equal(ambiguous.reached, 'router')
+  assert.deepEqual(ambiguous.hops, [])
+  assert.equal(ambiguous.outcome, 'stopped at the router: ambiguous between tare, swarm')
+  // The orchestrator's refusal of an ambiguous route repeats the router's
+  // stop. It must not move the stop to a project that was never chosen.
+  assert.equal(ambiguous.stopReason, 'two projects could own a failing test and the prompt names neither')
+
+  const none = describeRoute(byId(NONE))
+  assert.equal(none.stoppedAt, 'router')
+  assert.equal(none.outcome, 'stopped at the router: no project fits')
+})
+
+test('a refusal by a project\'s orchestrator stops at that project', () => {
+  const path = describeRoute(byId(REFUSED))
+  assert.equal(path.stoppedAt, 'project')
+  assert.equal(path.reached, 'project')
+  assert.equal(path.project, 'swarm')
+  assert.equal(path.stopReason, 'the repository path no longer exists on disk')
+  assert.equal(path.tone, 'stopped')
+})
+
+// ── The scene ───────────────────────────────────────────────────────────────
+
+test('a tagged agent id is read back into repository and session prefix', () => {
+  assert.deepEqual(parseRoot('tare#7f3a/orchestrator'), { id: 'tare#7f3a/orchestrator', repo: 'tare', short: '7f3a' })
+  assert.deepEqual(parseRoot('7f3a/orchestrator'), { id: '7f3a/orchestrator', repo: '', short: '7f3a' })
+  assert.equal(parseRoot('c#-notes#9b1c/orchestrator')?.repo, 'c#-notes')
+  assert.equal(parseRoot('orchestrator'), null, 'untagged: a single-session canvas has no projects')
+})
+
+test('sessions are grouped by project, and a project with no routes still gets its cluster', () => {
+  const roots = ['tare#1111/orchestrator', 'tare#2222/orchestrator', 'notes#3333/orchestrator']
+    .map(id => parseRoot(id)!)
+  const scene = buildScene([], roots)
+  assert.deepEqual(scene.projects.map(p => [p.name, p.roots.length]), [['notes', 1], ['tare', 2]])
+  assert.deepEqual(scene.ghosts, [])
+  assert.ok(scene.projects.every(p => !p.proposed))
+})
+
+test('a route lands on the canvas session it names', () => {
+  const roots = [parseRoot('tare#c90d/orchestrator')!, parseRoot('tare#ffff/orchestrator')!]
+  const scene = buildScene([byId(CONTINUED)], roots)
+  const [route] = scene.routes
+  assert.equal(route.projectNode, projectNode('tare'))
+  assert.equal(route.sessionNode, 'tare#c90d/orchestrator')
+  assert.deepEqual(scene.ghosts, [], 'a session that is on the canvas needs no stand-in')
+})
+
+test('a session in its own worktree is filed under its route\'s project', () => {
+  // The worktree directory is `applies-json`, so that is what the tag says.
+  const roots = [parseRoot('applies-json#2e8b/orchestrator')!]
+  const scene = buildScene([byId(STARTED)], roots)
+  assert.deepEqual(scene.projects.map(p => p.name), ['tare'])
+  assert.deepEqual(scene.projects[0].roots, ['applies-json#2e8b/orchestrator'])
+  assert.equal(scene.routes[0].sessionNode, 'applies-json#2e8b/orchestrator')
+})
+
+test('two canvas sessions sharing a prefix in other repositories are not guessed between', () => {
+  const roots = [parseRoot('alpha#c90d/orchestrator')!, parseRoot('beta#c90d/orchestrator')!]
+  const scene = buildScene([byId(CONTINUED)], roots)
+  assert.equal(scene.routes[0].sessionNode, ghostNode('c90d2b17-3e5f-4a61-b7d8-0f1e2d3c4b5a'))
+})
+
+test('a session that is not on the canvas gets one stand-in, however many routes point at it', () => {
+  const again = { ...byId(CONTINUED), id: 'again' }
+  const scene = buildScene([byId(CONTINUED), again], [])
+  assert.equal(scene.ghosts.length, 1)
+  assert.equal(scene.ghosts[0].label, 'c90d2b17')
+  assert.equal(scene.ghosts[0].planned, false)
+  assert.equal(scene.routes[0].sessionNode, scene.routes[1].sessionNode)
+})
+
+test('the whole fixture, with nothing running', () => {
+  const scene = buildScene(FIXTURE_ROUTES, [])
+  assert.deepEqual(scene.projects.map(p => p.name), ['bakery-site', 'homelab', 'swarm', 'tare'])
+  // Only the project nobody has created is proposed. homelab has a route
+  // waiting and swarm a refusal, but both are existing projects.
+  assert.deepEqual(scene.projects.filter(p => p.proposed).map(p => p.name), ['bakery-site'])
+  // continued + started (not on the canvas) and the planned homelab session.
+  assert.equal(scene.ghosts.length, 3)
+  assert.deepEqual(scene.ghosts.filter(g => g.planned).map(g => g.project), ['homelab'])
+  const stopped = scene.routes.filter(r => r.path.stoppedAt === 'router')
+  assert.deepEqual(stopped.map(r => r.projectNode), [null, null])
+  assert.equal(scene.routes.find(r => r.route.id === ROUTED_ONLY)?.sessionNode, null)
+})
+
+test('a new project stops being proposed once a session has started in it', () => {
+  const base = byId(NEW_PROJECT)
+  const started: RouteRecord = {
+    ...base,
+    dispatch: {
+      id: base.id, at: base.at, action: 'start', project: 'bakery-site', path: base.path,
+      session_id: 'aaaa1111-0000-4000-8000-000000000000', worktree: null, pid: 1,
+      reason: 'created the directory and started a session', command: ['claude', '-p'], applied: true,
+    },
+  }
+  assert.equal(buildScene([base], []).projects[0].proposed, true)
+  assert.equal(buildScene([started], []).projects[0].proposed, false)
+})
+
+test('roots are ordered by project first, so a ring starts grouped', () => {
+  const roots = [
+    { id: 'tare#1111/orchestrator', spawnTime: 1 },
+    { id: 'homelab#2222/orchestrator', spawnTime: 2 },
+    { id: 'tare#3333/orchestrator', spawnTime: 3 },
+  ]
+  assert.deepEqual([...roots].sort(compareRootsByProject).map(r => r.id),
+    ['homelab#2222/orchestrator', 'tare#1111/orchestrator', 'tare#3333/orchestrator'])
+  // Untagged names have no project, so a single-session canvas keeps the
+  // spawn order it always had.
+  const plain = [{ id: 'b', spawnTime: 2 }, { id: 'a', spawnTime: 2 }, { id: 'c', spawnTime: 1 }]
+  assert.deepEqual([...plain].sort(compareRootsByProject).map(r => r.id), ['c', 'a', 'b'])
+})
+
+// ── The layout ──────────────────────────────────────────────────────────────
+
+const noRoots = () => null
+const radiusOf = (p: Point) => Math.hypot(p.x, p.y)
+const angleOf = (p: Point) => Math.atan2(p.y, p.x)
+const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+
+test('untagged roots keep exactly the even ring they had', () => {
+  // Every canvas but ALL. n points, each `spacing` from its neighbours.
+  const ring = ringPositions(['a', 'b', 'c'], 460)
+  assert.equal(ring.length, 3)
+  const radius = 460 / (2 * Math.sin(Math.PI / 3))
+  ring.forEach((p, i) => {
+    const angle = (i / 3) * Math.PI * 2
+    assert.ok(Math.abs(p.x - Math.cos(angle) * radius) < 1e-9)
+    assert.ok(Math.abs(p.y - Math.sin(angle) * radius) < 1e-9)
+  })
+  assert.ok(Math.abs(apart(ring[0], ring[1]) - 460) < 1e-6)
+})
+
+test('tagged roots sit in clusters, with a wider gap between projects than within one', () => {
+  const ids = ['homelab#1111/orchestrator', 'tare#2222/orchestrator', 'tare#3333/orchestrator', 'tare#4444/orchestrator']
+  const ring = ringPositions(ids, 460)
+  // All on one ring, and far enough out that a hub fits half-way.
+  for (const p of ring) assert.ok(Math.abs(radiusOf(p) - radiusOf(ring[0])) < 1e-9)
+  assert.ok(radiusOf(ring[0]) >= ROUTING_GEOMETRY.minSessionRing)
+  const within = apart(ring[1], ring[2])
+  assert.ok(Math.abs(within - apart(ring[2], ring[3])) < 1e-6, 'even inside a cluster')
+  assert.ok(apart(ring[0], ring[1]) > within * 1.3, 'homelab stands apart from tare')
+  assert.ok(apart(ring[3], ring[0]) > within * 1.3, 'on both sides')
+})
+
+test('a second session does not swing the first one round the router', () => {
+  // A lone root spawns on angle zero; the cluster it becomes is centred there.
+  const two = ringPositions(['tare#1111/orchestrator', 'tare#2222/orchestrator'], 460)
+  assert.ok(Math.abs(angleOf(two[0]) + angleOf(two[1])) < 1e-9, 'symmetric about angle zero')
+  assert.ok(Math.abs(angleOf(two[0])) < Math.PI / 2)
+})
+
+test('off the ALL view nothing is placed', () => {
+  assert.equal(placeRouting(false, buildScene(FIXTURE_ROUTES, []), noRoots).size, 0)
+})
+
+test('on ALL with no routes and no sessions there is still a router, at the centre', () => {
+  const positions = placeRouting(true, buildScene([], []), noRoots)
+  assert.deepEqual([...positions], [[ROUTER_NODE, { x: 0, y: 0 }]])
+})
+
+test('a hub sits between the router and its own sessions', () => {
+  const ids = ['homelab#1111/orchestrator', 'tare#2222/orchestrator', 'tare#3333/orchestrator']
+  const ring = ringPositions(ids, 460)
+  const at = new Map(ids.map((id, i) => [id, ring[i]]))
+  const scene = buildScene([], ids.map(id => parseRoot(id)!))
+  const positions = placeRouting(true, scene, id => at.get(id) ?? null)
+
+  const homelab = positions.get(projectNode('homelab'))!
+  assert.ok(Math.abs(radiusOf(homelab) - ROUTING_GEOMETRY.hubRing) < 1e-9)
+  assert.ok(Math.abs(angleOf(homelab) - angleOf(ring[0])) < 1e-9, 'on the spoke to its one session')
+
+  // tare's hub points between its two sessions, nearer each than the router is.
+  const tare = positions.get(projectNode('tare'))!
+  for (const session of [ring[1], ring[2]]) assert.ok(apart(tare, session) < radiusOf(session))
+  assert.ok(apart(tare, ring[0]) > apart(homelab, ring[0]))
+})
+
+test('sessions either side of the 180 degree seam put their hub on the left, not the right', () => {
+  const at = new Map<string, Point>([
+    ['tare#1111/orchestrator', { x: -400, y: 60 }],
+    ['tare#2222/orchestrator', { x: -400, y: -60 }],
+  ])
+  const scene = buildScene([], [...at.keys()].map(id => parseRoot(id)!))
+  const hub = placeRouting(true, scene, id => at.get(id) ?? null).get(projectNode('tare'))!
+  assert.ok(hub.x < -200 && Math.abs(hub.y) < 1e-6)
+})
+
+test('the whole fixture places every node on its ring, and no two on one spot', () => {
+  const ids = ['tare#c90d/orchestrator', 'tare#1111/orchestrator', 'notes#9999/orchestrator']
+    .sort((a, b) => compareRootsByProject({ id: a, spawnTime: 0 }, { id: b, spawnTime: 0 }))
+  const ring = ringPositions(ids, 460)
+  const at = new Map(ids.map((id, i) => [id, ring[i]]))
+  const scene = buildScene(FIXTURE_ROUTES, ids.map(id => parseRoot(id)!))
+  const positions = placeRouting(true, scene, id => at.get(id) ?? null)
+
+  assert.equal(positions.size, 1 + scene.projects.length + scene.ghosts.length)
+  for (const project of scene.projects) {
+    assert.ok(Math.abs(radiusOf(positions.get(project.node)!) - ROUTING_GEOMETRY.hubRing) < 1e-9, project.name)
+  }
+  for (const ghost of scene.ghosts) {
+    assert.ok(Math.abs(radiusOf(positions.get(ghost.node)!) - ROUTING_GEOMETRY.ghostRing) < 1e-9)
+  }
+  // Nothing the layout places may land on anything else it places, or on a
+  // session: a node drawn under another cannot be read or clicked.
+  const all = [...positions.values(), ...ring]
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      assert.ok(apart(all[i], all[j]) > 60, `nodes ${i} and ${j} are ${apart(all[i], all[j]).toFixed(0)} apart`)
+    }
+  }
+  // The route to the session that IS on the canvas ends on it; the stand-in
+  // for the one that is not keeps off its project's spoke.
+  const continued = scene.routes.find(r => r.route.id === CONTINUED)!
+  assert.equal(continued.sessionNode, 'tare#c90d/orchestrator')
+})
+
+test('a click finds the node under it, and the camera box contains them all', () => {
+  const scene = buildScene(FIXTURE_ROUTES, [])
+  const positions = placeRouting(true, scene, noRoots)
+  assert.deepEqual(hitTest(scene, positions, 3, -3), { type: 'router' })
+  const homelab = positions.get(projectNode('homelab'))!
+  assert.deepEqual(hitTest(scene, positions, homelab.x + 5, homelab.y), { type: 'project', name: 'homelab' })
+  const ghost = scene.ghosts[0]
+  const ghostAt = positions.get(ghost.node)!
+  assert.deepEqual(hitTest(scene, positions, ghostAt.x, ghostAt.y), { type: 'ghost', node: ghost.node })
+  assert.equal(hitTest(scene, positions, 5000, 5000), null)
+
+  const box = routingBounds(positions)!
+  for (const at of positions.values()) {
+    assert.ok(at.x > box.minX && at.x < box.maxX && at.y > box.minY && at.y < box.maxY)
+  }
+  assert.equal(routingBounds(new Map()), null)
+})
+
+// ── The API, and what is said when it is not there ──────────────────────────
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+/** A fetch whose console is not listening at all. */
+const down: Fetch = async () => { throw new TypeError('Failed to fetch') }
+
+/**
+ * A fetch whose console is up but predates routing. Its 404 has no CORS
+ * header, so a page sees a rejected fetch -- unless it asked with `no-cors`,
+ * which resolves opaquely.
+ */
+const oldConsole: Fetch = async (_input, init) => {
+  if (init?.mode === 'no-cors') return new Response(null, { status: 200 })
+  throw new TypeError('Failed to fetch')
+}
+
+test('routes are read from the console API', async () => {
+  const calls: string[] = []
+  const result = await loadRoutes(async input => { calls.push(input); return json(FIXTURE_BODY) })
+  assert.equal(result.status, 'ok')
+  assert.equal(result.routes.length, FIXTURE_ROUTES.length)
+  assert.deepEqual(calls, [`${CONSOLE_URL}/api/routes?limit=20`])
+  assert.equal(CONSOLE_URL, 'http://127.0.0.1:4242')
+})
+
+test('a missing endpoint is an empty, labelled state, not an error', async () => {
+  const missing = await loadRoutes(oldConsole)
+  assert.deepEqual(missing, { status: 'no-api', routes: [] })
+  assert.equal(statusLabel(missing.status, 0), 'this tare console has no routing API')
+
+  const readable404 = await loadRoutes(async () => json({}, 404))
+  assert.deepEqual(readable404, { status: 'no-api', routes: [] })
+
+  const offline = await loadRoutes(down)
+  assert.deepEqual(offline, { status: 'no-console', routes: [] })
+  assert.equal(statusLabel(offline.status, 0), 'tare console not running')
+
+  assert.equal(statusLabel('ok', 0), 'no prompts routed yet')
+  assert.equal(statusLabel('ok', 1), '1 recent route')
+})
+
+test('a prompt is posted as JSON, with launch off unless asked for', async () => {
+  const seen: { url: string; init?: RequestInit }[] = []
+  const fetchImpl: Fetch = async (url, init) => {
+    seen.push({ url, init })
+    return json({ ok: true, detail: 'routed', route: (FIXTURE_BODY as { routes: unknown[] }).routes[3] })
+  }
+  const outcome = await sendPrompt(fetchImpl, { prompt: 'rotate the wireguard keys' })
+  assert.equal(seen[0].url, `${CONSOLE_URL}/api/prompt`)
+  assert.equal(seen[0].init?.method, 'POST')
+  assert.deepEqual(seen[0].init?.headers, { 'Content-Type': 'application/json' })
+  assert.deepEqual(JSON.parse(String(seen[0].init?.body)), { prompt: 'rotate the wireguard keys', launch: false })
+  assert.equal(outcome.state, 'routed')
+  assert.equal(outcome.state === 'routed' && outcome.route?.id, ROUTED_ONLY)
+
+  await sendPrompt(fetchImpl, { prompt: 'fix the failing test', target: 'tare', launch: true })
+  assert.deepEqual(JSON.parse(String(seen[1].init?.body)),
+    { prompt: 'fix the failing test', launch: true, target: 'tare' })
+})
+
+test('the API reporting that the router is not installed gets a plain message', async () => {
+  const outcome = await sendPrompt(
+    async () => json({ ok: false, detail: 'swarm.router is not installed', route: null }),
+    { prompt: 'anything' })
+  assert.deepEqual(outcome, {
+    state: 'declined', route: null, detail: 'swarm.router is not installed', routerMissing: true,
+  })
+  assert.ok(saysRouterMissing("the router is not available: No module named 'swarm.router'"))
+  assert.ok(saysRouterMissing('swarm.orchestrator is missing from this install'))
+  assert.ok(!saysRouterMissing('the prompt is empty'))
+  assert.ok(!saysRouterMissing('prompt hook is not installed'), 'some other thing being absent is not the router')
+})
+
+test('a refusal that still carries a route keeps the route', async () => {
+  const outcome = await sendPrompt(
+    async () => json({ ok: false, detail: 'dispatch failed: claude not on PATH', route: (FIXTURE_BODY as { routes: unknown[] }).routes[2] }),
+    { prompt: 'x', launch: true })
+  assert.equal(outcome.state, 'declined')
+  assert.equal(outcome.state === 'declined' && outcome.route?.id, PLANNED)
+  assert.equal(outcome.state === 'declined' && outcome.routerMissing, false)
+})
+
+test('no prompt API and no console are told apart', async () => {
+  const old = await sendPrompt(oldConsole, { prompt: 'x' })
+  assert.equal(old.state, 'unreachable')
+  assert.match(old.state === 'unreachable' ? old.message : '', /has no prompt API/)
+
+  const offline = await sendPrompt(down, { prompt: 'x' })
+  assert.match(offline.state === 'unreachable' ? offline.message : '', /is not running at http:\/\/127\.0\.0\.1:4242/)
+
+  const forbidden = await sendPrompt(async () => new Response('', { status: 403 }), { prompt: 'x' })
+  assert.match(forbidden.state === 'unreachable' ? forbidden.message : '', /HTTP 403/)
+
+  const nonsense = await sendPrompt(async () => json(['not', 'an', 'answer']), { prompt: 'x' })
+  assert.match(nonsense.state === 'unreachable' ? nonsense.message : '', /not with a route this UI can read/)
+})

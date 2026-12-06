@@ -6,6 +6,8 @@ import { COLORS } from "@/lib/colors"
 import { formatTokens } from "@/lib/utils"
 import { agentCost } from "./canvas/draw-cost"
 import { SessionTabs } from "./session-tabs"
+import { AllTab, ALL_TAB_ALWAYS } from "./routing/all-tab"
+import { ALL_SESSIONS } from "@/lib/session-namespace"
 import type { SessionInfo, ConnectionStatus } from "@/lib/bridge-types"
 
 // ─── Mute/Unmute SVG Icons ───────────────────────────────────────────────────
@@ -113,8 +115,18 @@ export const TopBar = memo(function TopBar({
 }: TopBarProps) {
   return (
     <div className="absolute top-3 left-3 right-3 flex items-center gap-4 font-mono text-[10px]" style={{ zIndex: Z.info }}>
-      {/* Session tabs — scrollable, takes available space */}
-      {sessions.length > 1 && (
+      {/* With fewer than two sessions the strip below has no ALL button of
+          its own, and ALL is where the router and the prompt box are. */}
+      {ALL_TAB_ALWAYS && sessions.length <= 1 && (
+        <AllTab
+          selected={selectedSessionId === ALL_SESSIONS}
+          count={sessions.length}
+          onSelect={onSelectSession}
+        />
+      )}
+      {/* Session tabs — scrollable, takes available space. Shown for a lone
+          session too once ALL is selected: its tab is the way back. */}
+      {(sessions.length > 1 || (sessions.length === 1 && selectedSessionId === ALL_SESSIONS)) && (
         <div className="min-w-0 flex-shrink overflow-x-auto scrollbar-hide">
           <SessionTabs
             sessions={sessions}

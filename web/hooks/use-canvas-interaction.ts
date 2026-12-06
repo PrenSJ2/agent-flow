@@ -8,6 +8,7 @@ import {
   findDiscoveryAt as findDiscoveryAtPure,
 } from '@/components/agent-visualizer/canvas/index'
 import type { Transform } from './use-canvas-camera'
+import { routingStore } from '@/lib/routing/store'
 
 interface InteractionCallbacks {
   onAgentClick: (agentId: string | null) => void
@@ -144,7 +145,17 @@ export function useCanvasInteraction({
       const pos = screenToCanvas(e.clientX, e.clientY)
       const agentId = findAgentAt(pos.x, pos.y)
       const p = drawPropsRef.current
-      if (agentId) {
+      // Agents first: a session root is both an agent and the end of a route,
+      // and clicking it has always meant the agent. A routing node only takes
+      // the click when no agent is under it; any click it does not take
+      // clears the routing selection, so the two panels never both stay open.
+      const onRoutingNode = !agentId && routingStore.click(pos.x, pos.y)
+      if (agentId) routingStore.select(null)
+      if (onRoutingNode) {
+        p.onAgentClick(null)
+        p.onToolCallClick?.(null)
+        p.onDiscoveryClick?.(null)
+      } else if (agentId) {
         p.onAgentClick(agentId)
       } else {
         const bubbleAgentId = findBubbleAgentAt(pos.x, pos.y)

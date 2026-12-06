@@ -7,6 +7,8 @@ import { COLORS } from '@/lib/colors'
 import { AGENT_SPAWN_DISTANCE, ROOT_SPACING } from '@/lib/canvas-constants'
 import { pushTimelineBlock, type ProcessEventContext, type MutableEventState } from './process-event'
 import { edgeId, asString, asBoolean } from './types'
+import { compareRootsByProject } from '@/lib/routing/scene'
+import { ringPositions } from '@/lib/routing/layout'
 
 function countRoots(state: MutableEventState, exclude: string): number {
   let n = 0
@@ -41,10 +43,10 @@ export function respaceRoots(state: MutableEventState): void {
 
   // Stable order, so an arriving root does not permute the ones already
   // placed and send every fleet sliding to a new spoke.
-  roots.sort((a, b) => (a.spawnTime - b.spawnTime) || a.id.localeCompare(b.id))
+  roots.sort(compareRootsByProject)
 
-  const n = roots.length
-  const radius = ROOT_SPACING / (2 * Math.sin(Math.PI / n))
+  // Grouped by project on the ALL canvas; the same even ring as ever elsewhere.
+  const ring = ringPositions(roots.map(root => root.id), ROOT_SPACING)
 
   // Which root each agent belongs to, so children can be carried along.
   const rootOf = new Map<string, string>()
@@ -63,9 +65,7 @@ export function respaceRoots(state: MutableEventState): void {
   const shift = new Map<string, { dx: number; dy: number }>()
   roots.forEach((root, i) => {
     if (root.pinned) return
-    const angle = (i / n) * Math.PI * 2
-    const nx = Math.cos(angle) * radius
-    const ny = Math.sin(angle) * radius
+    const { x: nx, y: ny } = ring[i]
     shift.set(root.id, { dx: nx - root.x, dy: ny - root.y })
     root.x = nx
     root.y = ny

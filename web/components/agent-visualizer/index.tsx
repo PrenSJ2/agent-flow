@@ -24,6 +24,7 @@ import { MOCK_DURATION } from "@/lib/mock-scenario"
 import { ALL_SESSIONS } from "@/lib/session-namespace"
 import { MessageFeedPanel } from "./message-feed-panel"
 import { RunningShells } from "./running-shells"
+import { RoutingLayer } from "./routing/routing-layer"
 import { TopBar } from "./top-bar"
 import { useAudioEffects } from "@/hooks/use-audio-effects"
 
@@ -266,7 +267,7 @@ export function AgentVisualizer() {
     bridge.bridgeOpenFile(filePath, line)
   }, [bridge])
 
-  const isEmpty = agents.size === 0 && !bridge.useMockData
+  const isEmpty = agents.size === 0 && !bridge.useMockData && bridge.selectedSessionId !== ALL_SESSIONS
 
   return (
     <OpenFileProvider value={bridge.isVSCode ? openFile : null}>
@@ -418,6 +419,9 @@ export function AgentVisualizer() {
       {/* Backgrounded commands, which the canvas cannot show: their tool call
           finished the moment they were launched. */}
       <RunningShells />
+
+      {/* The router, its routes and the prompt box. Only on the ALL view. */}
+      <RoutingLayer allView={bridge.selectedSessionId === ALL_SESSIONS} />
 
       {/* Top bar: session tabs + info/controls */}
       <TopBar

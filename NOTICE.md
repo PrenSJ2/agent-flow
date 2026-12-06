@@ -17,6 +17,10 @@ itself.
 - **Session tab colours** matching the user's iTerm2 tabs, ported from
   `tabcolor.zsh` — the same FNV-1a hash over the git repo basename into the same
   palette, so a session and its terminal tab read as one workspace.
+- **A routing view** on the ALL canvas: the tare router at the centre,
+  sessions grouped by project around it, each routed prompt drawn travelling
+  router -> project -> session, and a prompt box that sends to the router.
+  Read from the local `tare` console API like the two panels above.
 - **Its own discovery directory** (`~/.claude/tare-console`) and hook marker, so
   it coexists with an upstream install instead of fighting it over the same
   files and hooks.
