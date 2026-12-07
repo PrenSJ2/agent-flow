@@ -527,3 +527,28 @@ test('no prompt API and no console are told apart', async () => {
   const nonsense = await sendPrompt(async () => json(['not', 'an', 'answer']), { prompt: 'x' })
   assert.match(nonsense.state === 'unreachable' ? nonsense.message : '', /not with a route this UI can read/)
 })
+
+test('a stored resume command says where and what to reopen, and anything else is not guessed at', async () => {
+  const { resumeTarget } = await import('../../web/lib/term/store')
+  assert.deepEqual(resumeTarget('cd /Users/x/code/app && claude --resume 0dc2688f-1a2b'),
+    { path: '/Users/x/code/app', sessionId: '0dc2688f-1a2b' })
+  assert.deepEqual(resumeTarget("cd '/Users/x/my code/app' && claude --resume abc-1"),
+    { path: '/Users/x/my code/app', sessionId: 'abc-1' })
+  assert.equal(resumeTarget('claude --resume abc'), null)
+  assert.equal(resumeTarget('cd relative && claude --resume abc'), null)
+  assert.equal(resumeTarget('cd /x && claude --resume abc; rm -rf /'), null)
+  assert.equal(resumeTarget(null), null)
+})
+
+test('a session a route points at that is not on the canvas carries what reopening it needs', () => {
+  const route = normaliseRoute({
+    id: 'r1', at: '2026-12-07T10:00:00+00:00', prompt: 'do it', kind: 'project', project: 'app',
+    path: '/code/app', candidates: [], knowledge: [], reason: 'named', forced: false,
+    dispatch: { action: 'start', applied: true, path: '/code/app', session_id: 'abcd1234-ffff', command: [], reason: '' },
+    session: { id: 'r1', at: '2026-12-07T10:00:01+00:00', session_id: 'abcd1234-ffff', transcript: '' },
+  })!
+  const [ghost] = buildScene([route], []).ghosts
+  assert.equal(ghost.sessionId, 'abcd1234-ffff')
+  assert.equal(ghost.path, '/code/app')
+  assert.equal(ghost.planned, false)
+})

@@ -162,3 +162,16 @@ export async function adoptRunning(): Promise<void> {
 }
 
 export const streamUrl = (id: string) => `${CONSOLE_URL}/api/term/stream?id=${encodeURIComponent(id)}&from=0`
+
+/**
+ * Where and what a stored resume command resumes. It is written as
+ * `cd <dir> && claude --resume <id>`, with the directory quoted when it has
+ * to be; anything else is left to be copied, not guessed at.
+ */
+export function resumeTarget(command: string | null | undefined): { path: string; sessionId: string } | null {
+  const found = /^cd (.+) && claude --resume ([\w-]+)$/.exec((command ?? '').trim())
+  if (!found) return null
+  let path = found[1]
+  if (path.startsWith("'") && path.endsWith("'")) path = path.slice(1, -1).replace(/'\\''/g, "'")
+  return path.startsWith('/') ? { path, sessionId: found[2] } : null
+}

@@ -211,3 +211,7 @@
 .tare-composer textarea::placeholder {
   color: #6ba0b8;
 }
+
+/* The divider between the canvas and the Claude Code panel. */
+.tare-divider { background: rgba(102, 204, 255, 0.06); transition: background 120ms; }
+.tare-divider:hover, .tare-divider:active { background: rgba(102, 204, 255, 0.35); }

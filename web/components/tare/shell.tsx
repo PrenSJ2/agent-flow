@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AgentVisualizer } from '../agent-visualizer'
 import { COLORS } from '@/lib/colors'
 import { SkillsPage } from './skills-page'
@@ -43,6 +43,22 @@ export function TareShell() {
   // page, so a reload picks back up whatever is still running.
   const terminals = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
   const [wide, setWide] = useState(false)
+  // How much of the window the Claude Code panel takes, as a fraction. Set
+  // by dragging the divider, and remembered.
+  const [dock, setDock] = useState(0.52)
+  useEffect(() => {
+    const saved = Number(window.localStorage.getItem('tare.dock'))
+    if (saved >= 0.25 && saved <= 0.75) setDock(saved)
+  }, [])
+  const rowRef = useRef<HTMLDivElement>(null)
+  const drag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const row = rowRef.current
+    if (!row || e.buttons !== 1) return
+    const box = row.getBoundingClientRect()
+    const next = Math.min(0.75, Math.max(0.25, 1 - (e.clientX - box.left) / box.width))
+    setDock(next)
+    try { window.localStorage.setItem('tare.dock', next.toFixed(3)) } catch { /* private mode */ }
+  }, [])
   useEffect(() => { void adoptRunning() }, [])
   const docked = terminals.open && terminals.terms.length > 0
 
@@ -94,7 +110,7 @@ export function TareShell() {
         )}
       </div>
 
-      <div className="flex-1 min-h-0 flex">
+      <div ref={rowRef} className="flex-1 min-h-0 flex">
         {/* Hidden, not unmounted, when a session has the whole window: the
             canvas holds a live event stream. */}
         <div
@@ -110,8 +126,20 @@ export function TareShell() {
         </div>
         {/* Mounted while any session exists, so hiding the panel keeps every
             terminal's screen. */}
+        {docked && !wide && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the Claude Code panel"
+            title="Drag to resize"
+            onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+            onPointerMove={drag}
+            className="tare-divider flex-shrink-0"
+            style={{ width: 6, cursor: 'col-resize', touchAction: 'none' }}
+          />
+        )}
         {terminals.terms.length > 0 && (
-          <div style={{ display: docked ? 'block' : 'none', flex: wide ? '1 1 100%' : '0 0 52%', minWidth: 0 }}>
+          <div style={{ display: docked ? 'block' : 'none', flex: wide ? '1 1 100%' : `0 0 ${(dock * 100).toFixed(2)}%`, minWidth: 0 }}>
             <TerminalDock wide={wide} onToggleWide={() => setWide(v => !v)} />
           </div>
         )}

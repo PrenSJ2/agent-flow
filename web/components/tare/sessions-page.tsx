@@ -5,6 +5,7 @@ import { COLORS } from '@/lib/colors'
 import { HEADING, TYPE } from '@/lib/type'
 import { harnessPost, useHarness, type HarnessSession } from '@/hooks/use-harness'
 import { Stats, Unreachable } from './skills-page'
+import { reopenSession, resumeTarget } from '@/lib/term/store'
 
 /**
  * Every Claude session open on this machine, and the controls over them.
@@ -149,6 +150,20 @@ export function SessionsPage() {
             <span className={`${TYPE.micro} flex-shrink-0`} style={{ color: COLORS.textMuted }}>
               {when(r.at)} · {mb(r.tree_mb ?? 0)} · {r.reason}
             </span>
+            {resumeTarget(r.resume) && (
+              <button
+                onClick={() => {
+                  const target = resumeTarget(r.resume)!
+                  void reopenSession(target.sessionId, target.path).then(out => {
+                    if (!out.ok) setNote({ ok: false, text: out.detail || 'Claude Code could not be started.' })
+                  })
+                }}
+                className={TYPE.micro} style={quietStyle}
+                title="Resume this conversation in the Claude Code panel"
+              >
+                open here
+              </button>
+            )}
             {r.resume && (
               <button onClick={() => void copy(r.resume!, 'resume command')} className={TYPE.micro} style={quietStyle}>
                 copy resume

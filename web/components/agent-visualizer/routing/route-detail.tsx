@@ -5,6 +5,9 @@ import { COLORS } from '@/lib/colors'
 import { LEADING, TYPE } from '@/lib/type'
 import { describeRoute, type RouteTone } from '@/lib/routing/route-path'
 import type { RouteRecord } from '@/lib/routing/types'
+import { useState } from 'react'
+import { openTerm, reopenSession } from '@/lib/term/store'
+import { routingStore } from '@/lib/routing/store'
 
 export const TONE_COLOR: Record<RouteTone, string> = {
   delivered: COLORS.complete,
@@ -60,6 +63,8 @@ export function RouteDetail({ route }: { route: RouteRecord }) {
       >
         {route.prompt}
       </div>
+
+      <RouteActions route={route} sessionId={path.sessionId} started={path.tone === 'delivered'} />
 
       <Step title="1 · router" tone={path.stoppedAt === 'router' ? 'stopped' : 'delivered'}>
         {first ? (
@@ -172,6 +177,55 @@ export function RouteDetail({ route }: { route: RouteRecord }) {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+/**
+ * What can be done with a route from here: start the one that was only
+ * routed, or bring back the session a delivered one went to.
+ */
+function RouteActions({ route, sessionId, started }: { route: RouteRecord; sessionId: string | null; started: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const where = route.dispatch?.path ?? route.path
+  const placed = (route.kind === 'project' || route.kind === 'new') && !!route.path
+
+  const run = async (action: () => Promise<{ ok: boolean; detail: string }>) => {
+    setBusy(true)
+    setProblem('')
+    const out = await action()
+    setBusy(false)
+    if (!out.ok) setProblem(out.detail || 'Claude Code could not be started.')
+    // The conversation is in the Claude Code panel now; this one would only
+    // squeeze the canvas between the two.
+    else routingStore.select(null)
+  }
+
+  const button = (label: string, title: string, action: () => Promise<{ ok: boolean; detail: string }>) => (
+    <button
+      onClick={() => void run(action)}
+      disabled={busy}
+      title={title}
+      className={`${TYPE.small} font-mono px-2 py-1 rounded`}
+      style={{
+        background: COLORS.playBtnBg, border: `1px solid ${COLORS.playBtnBorder}`,
+        color: COLORS.holoBright, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.5 : 1,
+      }}
+    >
+      {busy ? 'opening…' : label}
+    </button>
+  )
+
+  if (!(started && sessionId && where) && !(!started && placed)) return null
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      {started && sessionId && where
+        ? button('reopen in Claude Code', 'Resume this conversation in the Claude Code panel',
+            () => reopenSession(sessionId, where))
+        : button('start in Claude Code', 'Open Claude Code in this project with this prompt as the first message',
+            () => openTerm({ route: route.id }))}
+      {problem && <span role="alert" className={`${TYPE.micro} font-mono`} style={{ color: COLORS.error }}>{problem}</span>}
     </div>
   )
 }

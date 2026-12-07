@@ -155,17 +155,6 @@ export interface ProjectChoice {
   live_sessions: number
 }
 
-/** What a launched route's session has said so far: `GET /api/reply`. */
-export interface Reply {
-  state: 'none' | 'running' | 'done' | 'failed'
-  text: string
-  /** What it is doing at this moment, e.g. `Bash: npm test`. */
-  doing: string
-  detail: string
-  session_id: string | null
-  cost?: number | null
-}
-
 /** The projects to offer. Empty when the API is older or not there. */
 export async function loadProjects(fetchImpl: Fetch): Promise<ProjectChoice[]> {
   try {
@@ -182,27 +171,6 @@ export async function loadProjects(fetchImpl: Fetch): Promise<ProjectChoice[]> {
     })
   } catch {
     return []
-  }
-}
-
-/** Null when there is no answer to read; the caller keeps what it had. */
-export async function loadReply(fetchImpl: Fetch, routeId: string): Promise<Reply | null> {
-  try {
-    const res = await fetchImpl(`${CONSOLE_URL}/api/reply?route=${encodeURIComponent(routeId)}`, { cache: 'no-store' })
-    if (!res.ok) return null
-    const r = await res.json() as Record<string, unknown>
-    const state = r.state
-    if (state !== 'none' && state !== 'running' && state !== 'done' && state !== 'failed') return null
-    return {
-      state,
-      text: typeof r.text === 'string' ? r.text : '',
-      doing: typeof r.doing === 'string' ? r.doing : '',
-      detail: typeof r.detail === 'string' ? r.detail : '',
-      session_id: typeof r.session_id === 'string' ? r.session_id : null,
-      cost: typeof r.cost === 'number' ? r.cost : null,
-    }
-  } catch {
-    return null
   }
 }
 
