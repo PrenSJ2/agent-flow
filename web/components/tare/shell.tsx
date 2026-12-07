@@ -1,12 +1,14 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { AgentVisualizer } from '../agent-visualizer'
 import { COLORS } from '@/lib/colors'
 import { SkillsPage } from './skills-page'
 import { MemoryPage } from './memory-page'
 import { SessionsPage } from './sessions-page'
 import { Composer } from './composer'
+import { TerminalDock } from './terminal-dock'
+import { adoptRunning, termStore } from '@/lib/term/store'
 import { useRoutesPolling } from '@/hooks/use-routing'
 
 type View = 'agents' | 'sessions' | 'skills' | 'memory'
@@ -37,6 +39,13 @@ export function TareShell() {
   // from any of them, and the canvas should already know when it is returned to.
   useRoutesPolling(true)
 
+  // Claude Code sessions open in the UI. They belong to the API, not to this
+  // page, so a reload picks back up whatever is still running.
+  const terminals = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
+  const [wide, setWide] = useState(false)
+  useEffect(() => { void adoptRunning() }, [])
+  const docked = terminals.open && terminals.terms.length > 0
+
   const tab = (id: View, label: string) => (
     <button
       key={id}
@@ -66,15 +75,46 @@ export function TareShell() {
         {tab('sessions', 'SESSIONS')}
         {tab('skills', 'SKILLS')}
         {tab('memory', 'MEMORY')}
+        <span className="flex-1" />
+        {terminals.terms.length > 0 && (
+          <button
+            onClick={() => termStore.setOpen(!terminals.open)}
+            aria-pressed={terminals.open}
+            className="px-3 py-1 text-[14px] font-mono tracking-wider"
+            style={{
+              background: terminals.open ? COLORS.tabSelectedBg : 'transparent',
+              color: terminals.open ? COLORS.holoBright : COLORS.textMuted,
+              border: `1px solid ${terminals.open ? COLORS.tabSelectedBorder : COLORS.holoBg10}`,
+              borderRadius: 4, cursor: 'pointer',
+            }}
+            title="The Claude Code sessions you have open here"
+          >
+            CLAUDE CODE {terminals.terms.length}
+          </button>
+        )}
       </div>
 
-      <div className="flex-1 min-h-0 relative overflow-hidden">
-        <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
-          <AgentVisualizer />
+      <div className="flex-1 min-h-0 flex">
+        {/* Hidden, not unmounted, when a session has the whole window: the
+            canvas holds a live event stream. */}
+        <div
+          className="relative overflow-hidden"
+          style={{ flex: '1 1 0', minWidth: 0, display: docked && wide ? 'none' : 'block' }}
+        >
+          <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
+            <AgentVisualizer />
+          </div>
+          {view === 'sessions' && <SessionsPage />}
+          {view === 'skills' && <SkillsPage />}
+          {view === 'memory' && <MemoryPage />}
         </div>
-        {view === 'sessions' && <SessionsPage />}
-        {view === 'skills' && <SkillsPage />}
-        {view === 'memory' && <MemoryPage />}
+        {/* Mounted while any session exists, so hiding the panel keeps every
+            terminal's screen. */}
+        {terminals.terms.length > 0 && (
+          <div style={{ display: docked ? 'block' : 'none', flex: wide ? '1 1 100%' : '0 0 52%', minWidth: 0 }}>
+            <TerminalDock wide={wide} onToggleWide={() => setWide(v => !v)} />
+          </div>
+        )}
       </div>
 
       <Composer onShowCanvas={showCanvas} />

@@ -2,40 +2,33 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { COLORS } from '@/lib/colors'
-import { LEADING, TYPE } from '@/lib/type'
+import { TYPE } from '@/lib/type'
 import { submitPrompt } from '@/hooks/use-routing'
-import { loadProjects, loadReply, type ProjectChoice, type PromptOutcome, type PromptRequest, type Reply } from '@/lib/routing/api'
+import { loadProjects, type ProjectChoice, type PromptOutcome, type PromptRequest } from '@/lib/routing/api'
+import { chooseDirectory, openTerm, type TermPlace } from '@/lib/term/store'
 import { describeRoute } from '@/lib/routing/route-path'
 import { routingStore } from '@/lib/routing/store'
 import { showRouting } from '@/lib/tare-bus'
 import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
 
 /**
- * The prompt bar: where you talk to tare instead of to a terminal.
+ * The prompt bar: where a conversation with Claude Code is started.
  *
- * Docked under every tab. A prompt goes to the router, which picks the
- * project (or you pick one from the list), and a session is started for it:
- * that is the default, because a bar that only says where a prompt WOULD go
- * reads as stuck. "route only" is the opt-out, and it is remembered.
+ * Docked under every tab. Type what you want and the router picks the
+ * project -- or pick one from the list, or choose any folder -- and a real
+ * Claude Code session opens there, in the terminal panel, with your prompt
+ * as its first message. From then on you are talking to Claude Code itself.
  *
- * What the session says comes back here, above the bar, as it is written.
- * The next thing you type goes to that same session -- it is a conversation
- * -- until you start a new one or pick a different project.
+ * With a project chosen and nothing typed, it just opens the project: a new
+ * conversation with nothing said yet.
+ *
+ * "route only" is the opt-out: it shows where a prompt would go and starts
+ * nothing. The choice is remembered.
  */
 
-interface Turn {
-  key: number
-  prompt: string
-  routeId: string
-  project: string | null
-  /** What the orchestrator did: started, continued, in which worktree. */
-  note: string
-  reply: Reply
-}
-
-const WAITING: Reply = { state: 'running', text: '', doing: 'starting the session', detail: '', session_id: null }
 const LAUNCH_KEY = 'tare.launch'
-const REPLY_POLL_MS = 1500
+const CHOOSE = '__choose__'
+const CHOSEN = '__chosen__'
 
 function storedLaunch(): boolean {
   try { return window.localStorage.getItem(LAUNCH_KEY) !== 'off' } catch { return true }
@@ -46,14 +39,13 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const [launch, setLaunchState] = useState(true)
   const [sending, setSending] = useState(false)
   const [answer, setAnswer] = useState<{ outcome: PromptOutcome; request: PromptRequest } | null>(null)
+  const [note, setNote] = useState('')
   const [projects, setProjects] = useState<ProjectChoice[]>([])
   const [target, setTarget] = useState('')
-  const [turns, setTurns] = useState<Turn[]>([])
-  const [open, setOpen] = useState(true)
+  /** A folder picked with "other": used when `target` is CHOSEN. */
+  const [folder, setFolder] = useState('')
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const paneRef = useRef<HTMLDivElement>(null)
-  const turnKey = useRef(0)
 
   useEffect(() => { setLaunchState(storedLaunch()) }, [])
   const setLaunch = useCallback((next: boolean) => {
@@ -68,35 +60,17 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   }, [])
   useEffect(refreshProjects, [refreshProjects])
 
-  const last = turns.length ? turns[turns.length - 1] : null
-  const working = last !== null && last.reply.state === 'running'
-  /** The conversation the next message belongs to, when there is one. */
-  const thread = last && last.reply.state !== 'none' ? last : null
-
-  // The reply is read from the session's transcript as it is written.
-  const liveRoute = working && last ? last.routeId : null
-  useEffect(() => {
-    if (!liveRoute) return
-    let cancelled = false
-    const read = async () => {
-      const next = await loadReply((input, init) => fetch(input, init), liveRoute)
-      if (cancelled || !next) return
-      setTurns(all => all.map(turn => (turn.routeId === liveRoute
-        // Until the session has written anything, keep saying it is starting.
-        ? { ...turn, reply: next.state === 'running' && !next.text && !next.doing ? { ...next, doing: WAITING.doing } : next }
-        : turn)))
-    }
-    void read()
-    const timer = setInterval(() => void read(), REPLY_POLL_MS)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [liveRoute])
-
-  // Keep the newest words in view.
-  const lastText = last ? last.reply.text.length + last.reply.doing.length : 0
-  useEffect(() => {
-    const pane = paneRef.current
-    if (pane) pane.scrollTop = pane.scrollHeight
-  }, [turns.length, lastText, open])
+  const pick = useCallback(async (value: string) => {
+    if (value !== CHOOSE) { setTarget(value); return }
+    setNote('choose a folder in the dialog that just opened…')
+    const chosen = await chooseDirectory()
+    // No dialog on this system, or it failed: the path can still be typed.
+    const path = chosen.path
+      ?? (chosen.detail.includes('no folder was chosen') ? null : window.prompt('Folder to open (the whole path):')?.trim() || null)
+    setNote('')
+    if (path) { setFolder(path); setTarget(CHOSEN) }
+    inputRef.current?.focus()
+  }, [])
 
   const reveal = useCallback((routeId: string) => {
     // Selected first: the panel opens on whatever is selected when the
@@ -106,40 +80,53 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
     showRouting()
   }, [onShowCanvas])
 
-  const send = useCallback(async (request: PromptRequest) => {
-    if (!request.prompt.trim() || sending) return
-    setSending(true)
+  /** Open Claude Code somewhere, and say so here if it could not be. */
+  const open = useCallback(async (place: TermPlace) => {
+    const opened = await openTerm(place)
+    if (opened.ok) setPrompt('')
+    else setNote(opened.detail || 'Claude Code could not be started.')
+    return opened.ok
+  }, [])
+
+  const send = useCallback(async (text: string, where: string) => {
+    if (sending) return
     setAnswer(null)
-    const outcome = await submitPrompt(request)
-    setSending(false)
-    const route = outcome.state === 'unreachable' ? null : outcome.route
-    const started = outcome.state === 'routed' && route?.dispatch?.applied === true
-    if (started && route) {
-      // A session is running for it: this is a turn of a conversation, and
-      // its reply is what gets shown, not a line about where it was sent.
-      setPrompt('')
-      setOpen(true)
-      setTurns(all => [...(request.follow ? all : []), {
-        key: ++turnKey.current, prompt: request.prompt, routeId: route.id,
-        project: route.dispatch?.project ?? route.project,
-        note: request.follow ? '' : describeRoute(route).outcome,
-        reply: WAITING,
-      }])
+    setNote('')
+    const named = where && where !== CHOSEN ? where : undefined
+    if (where === CHOSEN) {
+      // A folder you chose yourself: there is nothing for the router to decide.
+      if (!folder) return
+      setSending(true)
+      await open({ path: folder, prompt: text })
+    } else if (!text) {
+      // Nothing typed and a project picked: open it, with nothing said yet.
+      if (!named) return
+      setSending(true)
+      await open({ project: named })
     } else {
-      // The text is kept on a failure: retyping a prompt because tare was
-      // down is exactly the annoyance a prompt bar should not add.
-      if (outcome.state === 'routed') setPrompt('')
-      setAnswer({ outcome, request })
+      setSending(true)
+      const request: PromptRequest = { prompt: text, target: named, launch: false }
+      const outcome = await submitPrompt(request)
+      const route = outcome.state === 'unreachable' ? null : outcome.route
+      const placed = outcome.state === 'routed' && route !== null
+        && (route.kind === 'project' || route.kind === 'new')
+      if (placed && route && launch) {
+        // Routed to a project: Claude Code opens there with the prompt.
+        await open({ route: route.id })
+        // The conversation is in the terminal panel now; the routes panel is
+        // not opened over what is left of the canvas. The route is still
+        // drawn there, and one click on it opens the detail.
+        routingStore.select(null)
+        showRouting()
+      } else {
+        // Route only, or no project settled on: say where it went, or ask.
+        if (outcome.state === 'routed' && placed) setPrompt('')
+        setAnswer({ outcome, request })
+        if (route) { routingStore.select({ type: 'route', id: route.id }); showRouting() }
+      }
     }
-    // The route is selected and the canvas put on its routing view, so it is
-    // what you see there -- but the tab is not changed under you.
-    // A started session's reply is shown here, so the routes panel is not
-    // opened over the canvas for it; "show on canvas" does that on request.
-    if (route) {
-      if (!started) routingStore.select({ type: 'route', id: route.id })
-      showRouting()
-    }
-  }, [sending])
+    setSending(false)
+  }, [sending, folder, launch, open])
 
   // "/" focuses the bar from anywhere that is not already a text field.
   useEffect(() => {
@@ -154,17 +141,11 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const newConversation = useCallback(() => {
-    setTurns([])
-    setAnswer(null)
-    inputRef.current?.focus()
-  }, [])
-
-  const submit = () => send(thread && launch
-    ? { prompt: prompt.trim(), launch: true, follow: thread.routeId }
-    : { prompt: prompt.trim(), launch, target: target || undefined })
-  const idle = sending || working || !prompt.trim()
+  const text = prompt.trim()
+  const submit = () => send(text, target)
+  const idle = sending || (!text && !target)
   const accent = launch ? COLORS.holoBase : COLORS.textMuted
+  const folderName = folder.replace(/\/+$/, '').split('/').pop() || folder
 
   return (
     <div
@@ -172,11 +153,10 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
       style={{ borderTop: `1px solid ${COLORS.holoBg10}`, background: COLORS.panelBg }}
     >
       <div className="mx-auto flex flex-col gap-2 px-3 py-2" style={{ maxWidth: 980 }}>
-        {turns.length > 0 && (
-          <Conversation
-            turns={turns} open={open} paneRef={paneRef}
-            onToggle={() => setOpen(v => !v)} onNew={newConversation} onReveal={reveal}
-          />
+        {note && (
+          <div role="status" className={`${TYPE.small} px-1`} style={{ color: COLORS.waiting_permission }}>
+            {note}
+          </div>
         )}
 
         {answer && (
@@ -186,8 +166,8 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
             onDismiss={() => setAnswer(null)}
             onReveal={reveal}
             // A candidate is an answer to "which project?": the same prompt
-            // again with the project named, under the switch as it stands.
-            onTarget={name => send({ prompt: answer.request.prompt, target: name, launch })}
+            // again with the project named.
+            onTarget={name => void send(answer.request.prompt, name)}
           />
         )}
 
@@ -195,36 +175,30 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
           className="tare-composer flex items-end gap-2 rounded-md px-2 py-1.5"
           style={{ background: COLORS.holoBg05, border: `1px solid ${COLORS.holoBorder12}` }}
         >
-          {thread ? (
-            <span
-              className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
-              style={{ border: `1px solid ${COLORS.holoBg10}`, color: COLORS.holoBright }}
-              title="Your next message goes to this session. Start a new conversation to pick again."
-            >
-              {thread.project ?? 'session'}
-            </span>
-          ) : (
-            <select
-              value={target}
-              onChange={e => setTarget(e.target.value)}
-              onFocus={refreshProjects}
-              disabled={sending}
-              aria-label="Project"
-              title="Where the prompt goes. Leave it on auto and tare picks."
-              className={`${TYPE.small} px-1.5 py-1 rounded flex-shrink-0`}
-              style={{
-                background: 'transparent', color: target ? COLORS.holoBright : COLORS.textMuted,
-                border: `1px solid ${COLORS.holoBg10}`, maxWidth: 180, cursor: 'pointer',
-              }}
-            >
-              <option value="">auto: tare picks</option>
+          <select
+            value={target}
+            onChange={e => void pick(e.target.value)}
+            onFocus={refreshProjects}
+            disabled={sending}
+            aria-label="Project"
+            title={target === CHOSEN ? folder : 'Where the conversation starts. Leave it on auto and tare picks.'}
+            className={`${TYPE.small} px-1.5 py-1 rounded flex-shrink-0`}
+            style={{
+              background: 'transparent', color: target ? COLORS.holoBright : COLORS.textMuted,
+              border: `1px solid ${COLORS.holoBg10}`, maxWidth: 190, cursor: 'pointer',
+            }}
+          >
+            <option value="">auto: tare picks</option>
+            {folder && <option value={CHOSEN}>{folderName} (folder)</option>}
+            <option value={CHOOSE}>other: choose a folder…</option>
+            <optgroup label="Projects">
               {projects.map(project => (
                 <option key={project.name} value={project.name}>
                   {project.name}{project.live_sessions ? ` (${project.live_sessions} open)` : ''}
                 </option>
               ))}
-            </select>
-          )}
+            </optgroup>
+          </select>
           <label htmlFor={inputId} className={`${TYPE.body} pb-1 select-none`} style={{ color: accent }} aria-label="Prompt for tare">
             ›
           </label>
@@ -243,35 +217,33 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               }
             }}
             disabled={sending}
-            placeholder={thread
-              ? (working ? 'It is working. You can type the next message meanwhile.' : `Reply to ${thread.project ?? 'the session'}`)
-              : 'Ask for something. To start a new project, say so and name it.'}
+            placeholder={target
+              ? 'Say what you want, or press Enter to just open it'
+              : 'Start a conversation: say what you want and tare picks the project'}
             className={`${TYPE.body} flex-1 py-1`}
             style={{
               resize: 'none', minWidth: 0, background: 'transparent', border: 'none',
               color: COLORS.textPrimary, outline: 'none',
             }}
           />
-          {!thread && (
-            <button
-              type="button"
-              onClick={() => setLaunch(!launch)}
-              aria-pressed={!launch}
-              disabled={sending}
-              title={launch
-                ? 'Sending starts a session in the project. Click to only see where a prompt would go.'
-                : 'Route only: shows where the prompt would go and starts nothing. Click to start sessions again.'}
-              className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
-              style={{
-                background: launch ? 'transparent' : 'rgba(255, 170, 51, 0.14)',
-                border: `1px solid ${launch ? COLORS.holoBg10 : COLORS.waiting_permission}`,
-                color: launch ? COLORS.textMuted : COLORS.waiting_permission,
-                cursor: 'pointer',
-              }}
-            >
-              {launch ? 'route only: off' : 'route only: on'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setLaunch(!launch)}
+            aria-pressed={!launch}
+            disabled={sending}
+            title={launch
+              ? 'Sending opens Claude Code in the project. Click to only see where a prompt would go.'
+              : 'Route only: shows where the prompt would go and starts nothing. Click to open sessions again.'}
+            className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
+            style={{
+              background: launch ? 'transparent' : 'rgba(255, 170, 51, 0.14)',
+              border: `1px solid ${launch ? COLORS.holoBg10 : COLORS.waiting_permission}`,
+              color: launch ? COLORS.textMuted : COLORS.waiting_permission,
+              cursor: 'pointer',
+            }}
+          >
+            {launch ? 'route only: off' : 'route only: on'}
+          </button>
           <button
             type="button"
             onClick={() => void submit()}
@@ -282,80 +254,12 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               color: COLORS.holoBright, cursor: idle ? 'default' : 'pointer', opacity: idle ? 0.5 : 1,
             }}
           >
-            {sending ? 'sending…' : working ? 'working…' : thread || launch ? 'send ↵' : 'route ↵'}
+            {sending ? 'opening…' : !text && target ? 'open ↵' : launch || target === CHOSEN ? 'send ↵' : 'route ↵'}
           </button>
         </div>
       </div>
     </div>
   )
-}
-
-/** The conversation so far: what you asked, and what the session said. */
-function Conversation({ turns, open, paneRef, onToggle, onNew, onReveal }: {
-  turns: Turn[]
-  open: boolean
-  paneRef: React.RefObject<HTMLDivElement | null>
-  onToggle: () => void
-  onNew: () => void
-  onReveal: (routeId: string) => void
-}) {
-  const last = turns[turns.length - 1]
-  const state = last.reply.state
-  return (
-    <div className="rounded-md" style={{ border: `1px solid ${COLORS.holoBg10}`, background: 'rgba(5, 8, 20, 0.6)' }}>
-      <div className={`${TYPE.micro} flex items-center gap-3 px-3 py-1.5`} style={{ borderBottom: open ? `1px solid ${COLORS.panelSeparator}` : 'none' }}>
-        <span style={{ color: COLORS.holoBright }}>{last.project ?? 'session'}</span>
-        <span style={{ color: state === 'running' ? COLORS.tool_calling : state === 'failed' ? COLORS.error : COLORS.complete }}>
-          {state === 'running' ? '● working' : state === 'failed' ? '● stopped' : '● ready for your reply'}
-        </span>
-        <span className="flex-1" />
-        <button onClick={() => onReveal(last.routeId)} style={linkStyle}>show on canvas</button>
-        <button onClick={onToggle} style={linkStyle} aria-expanded={open}>{open ? 'hide' : 'show'}</button>
-        <button onClick={onNew} style={linkStyle} title="Clear this and start again; the session itself is kept and resumable">
-          new conversation
-        </button>
-      </div>
-      {open && (
-        <div ref={paneRef} className="flex flex-col gap-3 px-3 py-2 overflow-y-auto" style={{ maxHeight: '42vh' }}>
-          {turns.map(turn => (
-            <div key={turn.key} className="flex flex-col gap-1">
-              <div className={TYPE.body} style={{ color: COLORS.roleUserText, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                › {turn.prompt}
-              </div>
-              {turn.note && (
-                <div className={TYPE.micro} style={{ color: COLORS.textMuted }}>{turn.note}</div>
-              )}
-              {turn.reply.text && (
-                <div
-                  className={`${TYPE.body} font-sans ${LEADING}`}
-                  style={{ color: COLORS.textPrimary, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                >
-                  {turn.reply.text}
-                </div>
-              )}
-              {turn.reply.state === 'running' && (
-                <div className={`${TYPE.small} truncate`} style={{ color: COLORS.tool_calling }} role="status">
-                  ● {turn.reply.doing || 'thinking'}
-                </div>
-              )}
-              {turn.reply.state === 'failed' && (
-                <div className={TYPE.small} style={{ color: COLORS.error, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                  {turn.reply.detail || 'The session stopped with an error.'}
-                </div>
-              )}
-              {turn.reply.state === 'done' && typeof turn.reply.cost === 'number' && (
-                <div className={TYPE.micro} style={{ color: COLORS.textFaintest }}>${turn.reply.cost.toFixed(2)}</div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-const linkStyle: React.CSSProperties = {
-  background: 'transparent', border: 'none', padding: 0, color: COLORS.holoBase, cursor: 'pointer',
 }
 
 function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
