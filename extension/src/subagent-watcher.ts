@@ -40,6 +40,43 @@ function resolveNameFromMeta(jsonlPath: string, fallbackIndex: number): string {
   return generateSubagentFallbackName('', fallbackIndex)
 }
 
+/**
+ * Every subagent transcript a session has: the ones it started itself, which
+ * sit in the subagents directory, and the ones its workflows started, which
+ * sit one level down in `workflows/<run id>/`. Reading only the first is why
+ * a session running a dozen workflow agents used to be drawn as doing nothing.
+ */
+export function listSubagentFiles(subDir: string): string[] {
+  const found: string[] = []
+  const collect = (dir: string) => {
+    for (const file of fs.readdirSync(dir)) {
+      if (file.endsWith('.jsonl') && file !== 'journal.jsonl') found.push(path.join(dir, file))
+    }
+  }
+  collect(subDir)
+  const runs = path.join(subDir, 'workflows')
+  try {
+    for (const run of fs.readdirSync(runs, { withFileTypes: true })) {
+      if (!run.isDirectory()) continue
+      try { collect(path.join(runs, run.name)) } catch { /* a run directory that went away */ }
+    }
+  } catch { /* no workflows in this session */ }
+  return found
+}
+
+/** A name no other subagent of the session is drawn under. Workflow runs
+ *  from one script give their agents the same labels, and two agents with
+ *  one name would be drawn as one. */
+function distinctName(wanted: string, taken: Iterable<SubagentState>, filePath: string): string {
+  const used = new Set<string>()
+  for (const state of taken) used.add(state.agentName)
+  if (!used.has(wanted)) return wanted
+  const run = /wf_([0-9a-f]{4})/.exec(filePath)?.[1]
+  let name = run ? `${wanted} · ${run}` : wanted
+  for (let n = 2; used.has(name); n++) name = `${wanted} · ${n}`
+  return name
+}
+
 /** Scan the subagents directory for new JSONL files and start tailing them */
 export function scanSubagentsDir(
   delegate: SubagentWatcherDelegate,
@@ -52,9 +89,14 @@ export function scanSubagentsDir(
   // Start watching the directory itself once it exists
   if (!session.subagentsDirWatcher && fs.existsSync(session.subagentsDir)) {
     try {
-      session.subagentsDirWatcher = fs.watch(session.subagentsDir, () => {
-        scanSubagentsDir(delegate, parser, sessionId)
-      })
+      // Recursive where the platform has it, so a workflow's agents are
+      // seen when they start; elsewhere the poll finds them.
+      const rescan = () => scanSubagentsDir(delegate, parser, sessionId)
+      try {
+        session.subagentsDirWatcher = fs.watch(session.subagentsDir, { recursive: true }, rescan)
+      } catch {
+        session.subagentsDirWatcher = fs.watch(session.subagentsDir, rescan)
+      }
     } catch (err) { log.debug('Subagent dir watch failed:', err) }
   }
 
@@ -62,10 +104,7 @@ export function scanSubagentsDir(
   if (!fs.existsSync(subDir)) return
 
   try {
-    const files = fs.readdirSync(subDir)
-    for (const file of files) {
-      if (!file.endsWith('.jsonl')) continue
-      const filePath = path.join(subDir, file)
+    for (const filePath of listSubagentFiles(subDir)) {
       if (session.subagentWatchers.has(filePath)) continue
       startWatchingSubagentFile(delegate, parser, filePath, sessionId)
     }
@@ -82,7 +121,8 @@ function startWatchingSubagentFile(
   if (!session) return
 
   // Resolve name from the meta file (deterministic, no queue race)
-  const agentName = resolveNameFromMeta(filePath, session.subagentWatchers.size + 1)
+  const agentName = distinctName(
+    resolveNameFromMeta(filePath, session.subagentWatchers.size + 1), session.subagentWatchers.values(), filePath)
   log.info(`Tailing subagent: ${path.basename(filePath)} as "${agentName}" (session ${sessionId.slice(0, SESSION_ID_DISPLAY)})`)
 
   const state: SubagentState = {

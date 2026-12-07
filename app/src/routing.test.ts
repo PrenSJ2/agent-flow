@@ -589,3 +589,18 @@ test('tabs follow what the API holds, and a restarted session takes its old tab\
   // Everything is gone.
   assert.deepEqual(mergeListed(mine, 'a', []), { terms: [], active: null })
 })
+
+test('a session\'s workflow agents are found beside its own subagents, and a run\'s journal is not one', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { listSubagentFiles } = await import('../../extension/src/subagent-watcher')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'subagents-'))
+  const run = path.join(dir, 'workflows', 'wf_13db4e47-996')
+  fs.mkdirSync(run, { recursive: true })
+  for (const file of ['agent-a1.jsonl', 'agent-a1.meta.json']) fs.writeFileSync(path.join(dir, file), '')
+  for (const file of ['agent-b2.jsonl', 'agent-b2.meta.json', 'journal.jsonl']) fs.writeFileSync(path.join(run, file), '')
+  assert.deepEqual(listSubagentFiles(dir).map(f => path.relative(dir, f)).sort(),
+    ['agent-a1.jsonl', path.join('workflows', 'wf_13db4e47-996', 'agent-b2.jsonl')])
+  fs.rmSync(dir, { recursive: true })
+})
