@@ -215,3 +215,7 @@
 /* The divider between the canvas and the Claude Code panel. */
 .tare-divider { background: rgba(102, 204, 255, 0.06); transition: background 120ms; }
 .tare-divider:hover, .tare-divider:active { background: rgba(102, 204, 255, 0.35); }
+/* A Claude Code tab whose session is working. */
+@keyframes tare-working { 50% { opacity: 0.35; } }
+.tare-working { animation: tare-working 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tare-working { animation: none; } }

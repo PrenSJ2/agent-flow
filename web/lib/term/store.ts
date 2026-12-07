@@ -22,14 +22,31 @@ export interface TermSnapshot {
   active: string | null
   /** The dock is showing. Off, the terminals keep running out of sight. */
   open: boolean
+  /** Sessions printing steadily right now: Claude is working in them. */
+  busy: Record<string, boolean>
+  /** Sessions that stopped working while you were looking elsewhere. */
+  unseen: Record<string, boolean>
 }
 
-let snapshot: TermSnapshot = { terms: [], active: null, open: false }
+let snapshot: TermSnapshot = { terms: [], active: null, open: false, busy: {}, unseen: {} }
 const listeners = new Set<() => void>()
 
 function commit(next: Partial<TermSnapshot>): void {
   snapshot = { ...snapshot, ...next }
   for (const listener of listeners) listener()
+}
+
+function without(map: Record<string, boolean>, id: string | null): Record<string, boolean> {
+  if (!id || !(id in map)) return map
+  const rest = { ...map }
+  delete rest[id]
+  return rest
+}
+
+/** The tab on screen, in a window someone can see. */
+function watching(id: string): boolean {
+  return snapshot.open && snapshot.active === id
+    && (typeof document === 'undefined' || document.visibilityState === 'visible')
 }
 
 export const termStore = {
@@ -40,14 +57,8 @@ export const termStore = {
   },
   add(term: TermInfo): void {
     const others = snapshot.terms.filter(t => t.id !== term.id)
+    adds += 1
     commit({ terms: [...others, term], active: term.id, open: true })
-  },
-  /** What the API still holds, after a page load. Never steals the focus. */
-  adopt(terms: TermInfo[]): void {
-    if (terms.length === 0) return
-    const known = new Set(snapshot.terms.map(t => t.id))
-    const merged = [...snapshot.terms, ...terms.filter(t => !known.has(t.id))]
-    commit({ terms: merged, active: snapshot.active ?? merged[merged.length - 1].id, open: true })
   },
   ended(id: string): void {
     commit({ terms: snapshot.terms.map(t => (t.id === id ? { ...t, alive: false } : t)) })
@@ -55,10 +66,82 @@ export const termStore = {
   remove(id: string): void {
     const terms = snapshot.terms.filter(t => t.id !== id)
     const active = snapshot.active === id ? (terms[terms.length - 1]?.id ?? null) : snapshot.active
-    commit({ terms, active, open: terms.length > 0 && snapshot.open })
+    pulses.delete(id)
+    commit({
+      terms, active, open: terms.length > 0 && snapshot.open,
+      busy: without(snapshot.busy, id), unseen: without(without(snapshot.unseen, id), active),
+    })
   },
-  activate(id: string): void { commit({ active: id, open: true }) },
-  setOpen(open: boolean): void { commit({ open }) },
+  activate(id: string): void { commit({ active: id, open: true, unseen: without(snapshot.unseen, id) }) },
+  setOpen(open: boolean): void {
+    commit({ open, unseen: open ? without(snapshot.unseen, snapshot.active) : snapshot.unseen })
+  },
+  /** The window came back into view: the tab on screen has been seen. */
+  looked(): void {
+    if (snapshot.active && snapshot.unseen[snapshot.active] && watching(snapshot.active)) {
+      commit({ unseen: without(snapshot.unseen, snapshot.active) })
+    }
+  },
+}
+
+// ── Working, or stopped ─────────────────────────────────────────────────────
+//
+// Claude Code animates while it works and prints nothing while it waits, so
+// a terminal that has been printing steadily is one where Claude is working,
+// and one that then falls silent has finished or is asking for something.
+// That is all this reads: no parsing of what is on the screen.
+
+/** A run of output: when it began and when its last bytes came. */
+export interface Pulse { since: number; last: number }
+
+/** Silence this long ends a run. */
+export const QUIET_MS = 1500
+/** A run this long is work, not an echo of typing or a screen redraw. */
+export const WORK_MS = 1000
+/** Work this long is worth saying has stopped. */
+export const NOTICE_MS = 3000
+
+export function pulseAfter(pulse: Pulse | undefined, now: number): Pulse {
+  return !pulse || now - pulse.last > QUIET_MS ? { since: now, last: now } : { since: pulse.since, last: now }
+}
+
+export function isWorking(pulse: Pulse | undefined, now: number): boolean {
+  return !!pulse && now - pulse.last <= QUIET_MS && pulse.last - pulse.since >= WORK_MS
+}
+
+export function wasWorthNoticing(pulse: Pulse | undefined): boolean {
+  return !!pulse && pulse.last - pulse.since >= NOTICE_MS
+}
+
+const pulses = new Map<string, Pulse>()
+let ticker: ReturnType<typeof setInterval> | null = null
+/** Counts terminals opened from this page, so a list fetched before one was
+ *  opened is not taken as saying it is gone. */
+let adds = 0
+
+function tick(): void {
+  const now = Date.now()
+  let busy = snapshot.busy
+  let unseen = snapshot.unseen
+  let live = false
+  for (const [id, pulse] of pulses) {
+    const working = isWorking(pulse, now)
+    if (now - pulse.last <= QUIET_MS) live = true
+    if (working === !!busy[id]) continue
+    if (working) busy = { ...busy, [id]: true }
+    else {
+      busy = without(busy, id)
+      if (wasWorthNoticing(pulse) && !watching(id)) unseen = { ...unseen, [id]: true }
+    }
+  }
+  if (busy !== snapshot.busy || unseen !== snapshot.unseen) commit({ busy, unseen })
+  if (!live && ticker) { clearInterval(ticker); ticker = null }
+}
+
+/** A terminal printed something. */
+export function noteOutput(id: string): void {
+  pulses.set(id, pulseAfter(pulses.get(id), Date.now()))
+  if (!ticker) ticker = setInterval(tick, 500)
 }
 
 // ── The API ─────────────────────────────────────────────────────────────────
@@ -147,18 +230,59 @@ export async function chooseDirectory(): Promise<{ path: string | null; detail: 
   return { path, detail: answer.detail }
 }
 
-/** Terminals the API is still holding: a reloaded page picks them back up. */
-export async function adoptRunning(): Promise<void> {
+/**
+ * What the API holds now, merged into what this page shows. A reloaded page
+ * picks its terminals back up; a restarted API's reopened sessions replace
+ * the tabs that ended with the old one; a session opened in another window
+ * appears here too. The first call opens the panel, later ones leave it be.
+ */
+export async function syncRunning(first = false): Promise<void> {
+  const before = adds
+  let listed: TermInfo[]
   try {
     const res = await fetch(`${CONSOLE_URL}/api/term`, { cache: 'no-store' })
     if (!res.ok) return
     const body = await res.json() as { terms?: unknown }
     if (!Array.isArray(body.terms)) return
-    termStore.adopt(body.terms.flatMap(raw => {
+    listed = body.terms.flatMap(raw => {
       const info = asInfo(raw as Record<string, unknown>)
       return info ? [info] : []
-    }))
-  } catch { /* not running: nothing to adopt */ }
+    })
+  } catch { return /* not running: leave what is on screen */ }
+  if (before !== adds) return
+  const next = mergeListed(snapshot.terms, snapshot.active, listed)
+  if (!next) return
+  for (const id of pulses.keys()) if (!next.terms.some(t => t.id === id)) pulses.delete(id)
+  const keep = (map: Record<string, boolean>) =>
+    Object.fromEntries(Object.entries(map).filter(([id]) => next.terms.some(t => t.id === id)))
+  commit({
+    ...next,
+    open: next.terms.length > 0 && (snapshot.open || first),
+    busy: keep(snapshot.busy), unseen: keep(snapshot.unseen),
+  })
+}
+
+/**
+ * The page's tabs brought in line with the API's list; null when they
+ * already are. Tabs keep their order, new ones go last. When the tab on
+ * screen is gone, the one holding the same conversation takes its place.
+ */
+export function mergeListed(
+  terms: TermInfo[], active: string | null, listed: TermInfo[],
+): { terms: TermInfo[]; active: string | null } | null {
+  const byId = new Map(listed.map(t => [t.id, t]))
+  const kept = terms.flatMap(t => (byId.has(t.id) ? [byId.get(t.id)!] : []))
+  const known = new Set(kept.map(t => t.id))
+  const merged = [...kept, ...listed.filter(t => !known.has(t.id))]
+  let nextActive = active
+  if (!active || !byId.has(active)) {
+    const was = terms.find(t => t.id === active)
+    nextActive = (was && merged.find(t => t.session_id === was.session_id)?.id)
+      ?? merged[merged.length - 1]?.id ?? null
+  }
+  const same = nextActive === active && merged.length === terms.length
+    && merged.every((t, i) => t.id === terms[i].id && t.alive === terms[i].alive && t.title === terms[i].title)
+  return same ? null : { terms: merged, active: nextActive }
 }
 
 export const streamUrl = (id: string) => `${CONSOLE_URL}/api/term/stream?id=${encodeURIComponent(id)}&from=0`

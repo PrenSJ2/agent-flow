@@ -552,3 +552,40 @@ test('a session a route points at that is not on the canvas carries what reopeni
   assert.equal(ghost.path, '/code/app')
   assert.equal(ghost.planned, false)
 })
+
+test('steady output is work, a burst is not, and only real work is worth saying has stopped', async () => {
+  const { pulseAfter, isWorking, wasWorthNoticing, QUIET_MS } = await import('../../web/lib/term/store')
+  // A page attaching replays the whole screen at once: one burst.
+  let pulse = pulseAfter(undefined, 1000)
+  assert.equal(isWorking(pulse, 1000), false)
+  assert.equal(wasWorthNoticing(pulse), false)
+  // A spinner: bytes every 200 ms for four seconds.
+  for (let at = 1200; at <= 5000; at += 200) pulse = pulseAfter(pulse, at)
+  assert.equal(isWorking(pulse, 5100), true)
+  assert.equal(wasWorthNoticing(pulse), true)
+  // Then silence.
+  assert.equal(isWorking(pulse, 5000 + QUIET_MS + 1), false)
+  // Output after a silence starts a new run; the old one is not counted.
+  pulse = pulseAfter(pulse, 20000)
+  assert.equal(isWorking(pulse, 20000), false)
+  assert.equal(wasWorthNoticing(pulse), false)
+})
+
+test('tabs follow what the API holds, and a restarted session takes its old tab\'s place on screen', async () => {
+  const { mergeListed } = await import('../../web/lib/term/store')
+  const term = (id: string, session_id: string, alive = true) => ({ id, session_id, alive, title: session_id, cwd: '/x' })
+  const mine = [term('a', 's1'), term('b', 's2')]
+  // Nothing changed.
+  assert.equal(mergeListed(mine, 'b', [term('a', 's1'), term('b', 's2')]), null)
+  // Another window opened one: it is added, and the tab on screen stays.
+  assert.deepEqual(mergeListed(mine, 'a', [term('a', 's1'), term('b', 's2'), term('c', 's3')]),
+    { terms: [...mine, term('c', 's3')], active: 'a' })
+  // The API restarted: same conversations, new ids. The one being looked at still is.
+  assert.deepEqual(mergeListed(mine, 'a', [term('x', 's1'), term('y', 's2')]),
+    { terms: [term('x', 's1'), term('y', 's2')], active: 'x' })
+  // One ended.
+  assert.deepEqual(mergeListed(mine, 'a', [term('a', 's1'), term('b', 's2', false)]),
+    { terms: [term('a', 's1'), term('b', 's2', false)], active: 'a' })
+  // Everything is gone.
+  assert.deepEqual(mergeListed(mine, 'a', []), { terms: [], active: null })
+})

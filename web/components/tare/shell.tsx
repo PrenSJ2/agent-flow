@@ -8,7 +8,7 @@ import { MemoryPage } from './memory-page'
 import { SessionsPage } from './sessions-page'
 import { Composer } from './composer'
 import { TerminalDock } from './terminal-dock'
-import { adoptRunning, termStore } from '@/lib/term/store'
+import { syncRunning, termStore } from '@/lib/term/store'
 import { useRoutesPolling } from '@/hooks/use-routing'
 
 type View = 'agents' | 'sessions' | 'skills' | 'memory'
@@ -59,8 +59,45 @@ export function TareShell() {
     setDock(next)
     try { window.localStorage.setItem('tare.dock', next.toFixed(3)) } catch { /* private mode */ }
   }, [])
-  useEffect(() => { void adoptRunning() }, [])
+  // Kept in step with the API: its terminals outlive this page, and a
+  // restarted API reopens its sessions under new ids.
+  useEffect(() => {
+    void syncRunning(true)
+    const timer = window.setInterval(() => void syncRunning(), 4000)
+    const looked = () => termStore.looked()
+    document.addEventListener('visibilitychange', looked)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', looked) }
+  }, [])
   const docked = terminals.open && terminals.terms.length > 0
+  const working = terminals.terms.filter(t => t.alive && terminals.busy[t.id]).length
+  const ready = terminals.terms.filter(t => t.alive && terminals.unseen[t.id]).length
+
+  // A session that stopped while you were elsewhere is said in the browser
+  // tab too, which is what is visible from another window.
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\) /, '')
+    document.title = ready > 0 ? `(${ready}) ${base}` : base
+  }, [ready])
+
+  // Keys that work from anywhere, the terminal included (it would otherwise
+  // take them): Ctrl+` shows or hides Claude Code, Cmd+K goes to the prompt bar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote') {
+        const now = termStore.get()
+        if (now.terms.length === 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        termStore.setOpen(!now.open)
+      } else if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        e.stopPropagation()
+        window.dispatchEvent(new Event('tare:focus-prompt'))
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
 
   const tab = (id: View, label: string) => (
     <button
@@ -103,9 +140,11 @@ export function TareShell() {
               border: `1px solid ${terminals.open ? COLORS.tabSelectedBorder : COLORS.holoBg10}`,
               borderRadius: 4, cursor: 'pointer',
             }}
-            title="The Claude Code sessions you have open here"
+            title="The Claude Code sessions you have open here. Ctrl+` shows or hides them."
           >
             CLAUDE CODE {terminals.terms.length}
+            {working > 0 && <span style={{ color: COLORS.tool_calling }}> · {working} working</span>}
+            {ready > 0 && <span style={{ color: COLORS.complete }}> · {ready} ready</span>}
           </button>
         )}
       </div>

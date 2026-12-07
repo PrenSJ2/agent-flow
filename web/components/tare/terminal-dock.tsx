@@ -7,7 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
 import {
-  closeTerm, sendInput, sendResize, streamUrl, termStore, uploadFile, type TermInfo,
+  closeTerm, noteOutput, sendInput, sendResize, streamUrl, termStore, uploadFile, type TermInfo,
 } from '@/lib/term/store'
 
 /**
@@ -23,7 +23,7 @@ import {
  * another tab is showing: unmounting one would drop its screen.
  */
 export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWide: () => void }) {
-  const { terms, active } = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
+  const { terms, active, busy, unseen } = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
   const [note, setNote] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -70,26 +70,34 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
         <div className="flex gap-1 flex-1 overflow-x-auto scrollbar-hide" style={{ minWidth: 0 }}>
           {terms.map(term => {
             const selected = term.id === active
+            const working = term.alive && !!busy[term.id]
+            const ready = term.alive && !!unseen[term.id]
+            const state = !term.alive ? 'ended' : working ? 'working' : ready ? 'stopped: finished, or waiting for you' : 'waiting for you'
             return (
               <span
                 key={term.id}
                 className="flex items-center rounded flex-shrink-0"
                 style={{
                   background: selected ? COLORS.tabSelectedBg : 'transparent',
-                  border: `1px solid ${selected ? COLORS.tabSelectedBorder : COLORS.holoBg10}`,
+                  border: `1px solid ${selected ? COLORS.tabSelectedBorder : ready ? COLORS.complete : COLORS.holoBg10}`,
                 }}
               >
                 <button
                   onClick={() => termStore.activate(term.id)}
-                  title={term.cwd}
+                  title={`${term.cwd} · ${state}`}
                   className="px-2 py-0.5"
                   style={{
                     background: 'transparent', border: 'none', cursor: 'pointer',
                     color: selected ? COLORS.holoBright : COLORS.textMuted,
                   }}
                 >
-                  <span style={{ color: term.alive ? COLORS.complete : COLORS.textFaintest }}>● </span>
+                  <span
+                    className={working ? 'tare-working' : undefined}
+                    style={{ color: !term.alive ? COLORS.textFaintest : working ? COLORS.tool_calling : COLORS.complete }}
+                  >● </span>
                   {term.title}{term.alive ? '' : ' (ended)'}
+                  {working && <span className="sr-only"> (working)</span>}
+                  {ready && <span style={{ color: COLORS.complete }}> · ready</span>}
                 </button>
                 <button
                   onClick={() => void closeTerm(term.id)}
@@ -198,9 +206,21 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     const observer = new ResizeObserver(() => fit())
     observer.observe(host)
     fit()
+    // A terminal has one size, and the last window to set it wins. When this
+    // window is the one being used again, it says its size again, so a second
+    // window (or anything else that resized the session) does not leave this
+    // one drawing a screen laid out for another.
+    const reassert = () => {
+      if (document.visibilityState !== 'visible') return
+      cols = 0
+      rows = 0
+      fit()
+    }
+    window.addEventListener('focus', reassert)
+    document.addEventListener('visibilitychange', reassert)
 
     const stream = new EventSource(streamUrl(term.id))
-    stream.onmessage = event => xterm.write(bytesOf(event.data))
+    stream.onmessage = event => { xterm.write(bytesOf(event.data)); noteOutput(term.id) }
     stream.addEventListener('exit', () => {
       stream.close()
       termStore.ended(term.id)
@@ -214,6 +234,8 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
 
     return () => {
       stream.close()
+      window.removeEventListener('focus', reassert)
+      document.removeEventListener('visibilitychange', reassert)
       observer.disconnect()
       typed.dispose()
       xterm.dispose()

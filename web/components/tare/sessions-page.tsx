@@ -1,11 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { COLORS } from '@/lib/colors'
 import { HEADING, TYPE } from '@/lib/type'
 import { harnessPost, useHarness, type HarnessSession } from '@/hooks/use-harness'
 import { Stats, Unreachable } from './skills-page'
-import { reopenSession, resumeTarget } from '@/lib/term/store'
+import { reopenSession, resumeTarget, termStore } from '@/lib/term/store'
 
 /**
  * Every Claude session open on this machine, and the controls over them.
@@ -24,6 +24,7 @@ export function SessionsPage() {
   // A close is asked for twice: once to arm, once to do. A dialog would do the
   // same job and take the page away while it did.
   const [armed, setArmed] = useState<string | null>(null)
+  const { terms } = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
 
   if (reachable === false) return <Unreachable />
   if (!data) {
@@ -118,6 +119,10 @@ export function SessionsPage() {
                 onClose={() => void act({ action: 'close', pid: s.pid, session_id: s.session_id })}
                 onPin={() => void act({ action: s.pinned ? 'unpin' : 'pin', pid: s.pid, session_id: s.session_id })}
                 onCopy={() => void copy(s.resume, 'resume command')}
+                onShow={(() => {
+                  const held = terms.find(t => t.alive && t.session_id === s.session_id)
+                  return held ? () => termStore.activate(held.id) : undefined
+                })()}
               />
             ))}
           </div>
@@ -182,9 +187,11 @@ const STATUS_COLOR: Record<string, string> = {
   idle: COLORS.textMuted,
 }
 
-function SessionRow({ session: s, share, busy, armed, onArm, onClose, onPin, onCopy }: {
+function SessionRow({ session: s, share, busy, armed, onArm, onClose, onPin, onCopy, onShow }: {
   session: HarnessSession; share: number; busy: boolean; armed: boolean
   onArm: () => void; onClose: () => void; onPin: () => void; onCopy: () => void
+  /** Set when the session is one of the tabs in the Claude Code panel. */
+  onShow?: () => void
 }) {
   const own = s.verdict === 'this session'
   const color = STATUS_COLOR[s.status] ?? COLORS.holoBase
@@ -218,6 +225,12 @@ function SessionRow({ session: s, share, busy, armed, onArm, onClose, onPin, onC
         </div>
       </div>
       <div className="flex gap-1.5 justify-end">
+        {onShow && (
+          <button onClick={onShow} className={TYPE.micro} style={{ ...quietStyle, color: COLORS.holoBright }}
+                  title="This session is open in the Claude Code panel: go to it">
+            show
+          </button>
+        )}
         <button onClick={onCopy} className={TYPE.micro} style={quietStyle} title="copy the command that resumes it">
           copy resume
         </button>

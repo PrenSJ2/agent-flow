@@ -137,8 +137,13 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
       e.preventDefault()
       inputRef.current?.focus()
     }
+    const focus = () => inputRef.current?.focus()
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('tare:focus-prompt', focus)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('tare:focus-prompt', focus)
+    }
   }, [])
 
   const text = prompt.trim()
@@ -191,11 +196,18 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
             <option value="">auto: tare picks</option>
             {folder && <option value={CHOSEN}>{folderName} (folder)</option>}
             <option value={CHOOSE}>other: choose a folder…</option>
+            {projects.some(p => p.live_sessions) && (
+              <optgroup label="Open now">
+                {projects.filter(p => p.live_sessions).map(project => (
+                  <option key={project.name} value={project.name}>
+                    {project.name} ({project.live_sessions} open)
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <optgroup label="Projects">
-              {projects.map(project => (
-                <option key={project.name} value={project.name}>
-                  {project.name}{project.live_sessions ? ` (${project.live_sessions} open)` : ''}
-                </option>
+              {projects.filter(p => !p.live_sessions).map(project => (
+                <option key={project.name} value={project.name}>{project.name}</option>
               ))}
             </optgroup>
           </select>
@@ -219,7 +231,8 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
             disabled={sending}
             placeholder={target
               ? 'Say what you want, or press Enter to just open it'
-              : 'Start a conversation: say what you want and tare picks the project'}
+              : 'Say what you want; tare picks the project'}
+            title="Enter sends, Shift+Enter breaks the line. Cmd+K or / comes here from anywhere."
             className={`${TYPE.body} flex-1 py-1`}
             style={{
               resize: 'none', minWidth: 0, background: 'transparent', border: 'none',
