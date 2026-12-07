@@ -203,6 +203,23 @@ export async function reopenSession(sessionId: string, path: string): Promise<{ 
   return openTerm({ path, resume: sessionId })
 }
 
+/** Go to the tab holding a session, given the start of its id. */
+export function showSession(short: string): boolean {
+  if (!short) return false
+  const held = snapshot.terms.find(t => t.alive && t.session_id.startsWith(short))
+  if (held) termStore.activate(held.id)
+  return !!held
+}
+
+/** Go to a tab open in a project: the one on screen if it is one, else the newest. */
+export function showProject(name: string): boolean {
+  const inProject = (t: TermInfo) => t.alive && (t.title === name || t.cwd.replace(/\/+$/, '').split('/').pop() === name)
+  const held = snapshot.terms.find(t => t.id === snapshot.active && inProject(t))
+    ?? [...snapshot.terms].reverse().find(inProject)
+  if (held) termStore.activate(held.id)
+  return !!held
+}
+
 export async function closeTerm(id: string): Promise<void> {
   await post('/api/term/close', { id })
   termStore.remove(id)

@@ -35,15 +35,16 @@ export type Positions = Map<string, Point>
 export const ROUTING_GEOMETRY = {
   routerRadius: 34,
   projectRadius: 22,
-  ghostRadius: 16,
+  /** A session that is not on the canvas is drawn the size of one that is. */
+  ghostRadius: 28,
   /** Distance between levels: router to hubs, hubs to the top row of sessions. */
   levelGap: 190,
   /** The least two hubs are apart, which is the room one hub's label needs. */
   hubSpacing: 240,
   /** How far under its hub a session that is not on the canvas sits. */
-  ghostDrop: 96,
+  ghostDrop: 190,
   /** Distance between two stand-ins of one project. */
-  ghostStep: 104,
+  ghostStep: 170,
   /** Screen pixels the timeline bar covers at the bottom of the canvas. */
   bottomReserve: 96,
   /** Screen pixels the routes panel covers on the right when it is open. */
@@ -137,20 +138,36 @@ export function placeRouting(
   const routerX = wanted.length ? (wanted[0].x + wanted[wanted.length - 1].x) / 2 : 0
   positions.set(ROUTER_NODE, { x: routerX, y: sessionsOnCanvas || wanted.length ? routerY : 0 })
 
-  // Stand-ins hang in a short row under their hub: one step right, one left,
-  // two right, and so on. The slot directly underneath is left free when the
-  // project has sessions on the canvas, because the lines down to them start
-  // there and a stand-in would be drawn on top of a route.
+  // A session that is not on the canvas sits in the row of sessions, under
+  // its hub: one step right, one left, two right, and so on. The slot
+  // directly underneath is left free when the project has sessions on the
+  // canvas, because the lines down to them start there. A slot a session or
+  // another stand-in already has is passed over.
+  const taken: Point[] = []
+  for (const project of scene.projects) {
+    for (const id of project.roots) {
+      const root = rootAt(id)
+      if (root) taken.push(root)
+    }
+  }
+  const free = (x: number, y: number) =>
+    taken.every(other => Math.abs(other.x - x) >= G.ghostStep - 1 || Math.abs(other.y - y) >= G.ghostStep - 1)
   const used = new Map<string, number>()
   for (const ghost of scene.ghosts) {
     const hub = scene.projects.find(project => project.name === ghost.project)
     const at = hub ? positions.get(hub.node) : undefined
     if (!hub || !at) continue
     const hasRoots = hub.roots.some(id => rootAt(id) !== null)
-    const slot = (used.get(hub.node) ?? 0) + (hasRoots ? 1 : 0)
-    used.set(hub.node, (used.get(hub.node) ?? 0) + 1)
-    const offset = Math.ceil(slot / 2) * (slot % 2 === 1 ? 1 : -1)
-    positions.set(ghost.node, { x: at.x + offset * G.ghostStep, y: at.y + G.ghostDrop })
+    let slot = used.get(hub.node) ?? (hasRoots ? 1 : 0)
+    const y = at.y + G.ghostDrop
+    let x = at.x
+    for (let tries = 0; tries < 64; tries++, slot++) {
+      x = at.x + Math.ceil(slot / 2) * (slot % 2 === 1 ? 1 : -1) * G.ghostStep
+      if (free(x, y)) break
+    }
+    used.set(hub.node, slot + 1)
+    taken.push({ x, y })
+    positions.set(ghost.node, { x, y })
   }
   return positions
 }

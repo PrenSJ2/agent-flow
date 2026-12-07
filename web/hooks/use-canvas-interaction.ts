@@ -1,4 +1,6 @@
 import { useState, useCallback, useRef, useEffect, type MutableRefObject } from 'react'
+import { parseRoot } from '@/lib/routing/scene'
+import { showSession } from '@/lib/term/store'
 import { Agent, ToolCallNode, Discovery, ANIM } from '@/lib/agent-types'
 import { CAMERA } from '@/lib/canvas-constants'
 import {
@@ -157,6 +159,10 @@ export function useCanvasInteraction({
         p.onDiscoveryClick?.(null)
       } else if (agentId) {
         p.onAgentClick(agentId)
+        // A session's own node also brings up its Claude Code tab, when it
+        // is one of the sessions open in the panel.
+        const root = parseRoot(agentId)
+        if (root && agentId.endsWith('/orchestrator')) showSession(root.short)
       } else {
         const bubbleAgentId = findBubbleAgentAt(pos.x, pos.y)
         if (bubbleAgentId) {
