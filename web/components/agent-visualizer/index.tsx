@@ -29,6 +29,11 @@ import { ALL_TAB_ALWAYS } from "./routing/all-tab"
 import { onShowRouting } from "@/lib/tare-bus"
 import { TopBar } from "./top-bar"
 import { useAudioEffects } from "@/hooks/use-audio-effects"
+import { useCanvasInsets } from '@/lib/canvas-insets'
+
+// The camera already keeps shapes clear of the control strip along the
+// bottom; only what a panel needs beyond that is taken from the canvas.
+const STAGE_BOTTOM_ALREADY_CLEAR = 72
 
 export function AgentVisualizer() {
   const bridge = useVSCodeBridge()
@@ -287,6 +292,7 @@ export function AgentVisualizer() {
     bridge.bridgeOpenFile(filePath, line)
   }, [bridge])
 
+  const insets = useCanvasInsets()
   const isEmpty = agents.size === 0 && !bridge.useMockData && bridge.selectedSessionId !== ALL_SESSIONS
 
   return (
@@ -306,7 +312,12 @@ export function AgentVisualizer() {
         </div>
       )}
 
-      {/* Canvas fills everything */}
+      {/* The canvas, and what is tethered to its nodes, in the room the open
+          panels leave: a panel sits beside the shapes, never over them. */}
+      <div
+        className="absolute"
+        style={{ top: 0, left: insets.left, right: insets.right, bottom: Math.max(0, insets.bottom - STAGE_BOTTOM_ALREADY_CLEAR) }}
+      >
       <AgentCanvas
         simulationRef={frameRef}
         selectedAgentId={selection.selectedAgentId}
@@ -324,14 +335,6 @@ export function AgentVisualizer() {
         onDiscoveryClick={selection.handleDiscoveryClick}
         selectedDiscoveryId={selection.selectedDiscoveryId}
         showCostOverlay={showCostOverlay}
-      />
-
-      {/* Message feed panel (top-left) */}
-      <MessageFeedPanel
-        conversations={conversations}
-        agents={agents}
-        onAgentClick={selection.handleAgentClick}
-        selectedAgentId={selection.selectedAgentId}
       />
 
       {/* Agent detail card (floating, tethered to node) */}
@@ -365,6 +368,16 @@ export function AgentVisualizer() {
           />
         </div>
       )}
+
+      </div>
+
+      {/* Message feed panel (top-left) */}
+      <MessageFeedPanel
+        conversations={conversations}
+        agents={agents}
+        onAgentClick={selection.handleAgentClick}
+        selectedAgentId={selection.selectedAgentId}
+      />
 
       {/* Chat panel (bottom-right, shown when agent selected) */}
       <AgentChatPanel

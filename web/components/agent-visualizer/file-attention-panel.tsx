@@ -24,6 +24,7 @@ export function FileAttentionPanel({ visible, fileAttention, onClose, onOpenFile
     <SlidingPanel
       visible={visible}
       position={{ top: 48, right: 12 }}
+      reserve="right"
       zIndex={Z.sidePanel}
       width={260}
     >

@@ -100,7 +100,7 @@ function asInfo(raw: Record<string, unknown> | null): TermInfo | null {
 export type TermPlace =
   | { route: string }
   | { project: string; prompt?: string }
-  | { path: string; prompt?: string }
+  | { path: string; prompt?: string; resume?: string }
 
 /** Start Claude Code and show it. Answers with why not, when it cannot. */
 export async function openTerm(place: TermPlace): Promise<{ ok: boolean; detail: string }> {
@@ -108,6 +108,16 @@ export async function openTerm(place: TermPlace): Promise<{ ok: boolean; detail:
   const info = answer.ok ? asInfo(answer.term) : null
   if (info) termStore.add(info)
   return { ok: info !== null, detail: answer.detail }
+}
+
+/**
+ * Bring a finished or idle session back: the tab that already holds it when
+ * there is one, otherwise Claude Code resumed on that conversation.
+ */
+export async function reopenSession(sessionId: string, path: string): Promise<{ ok: boolean; detail: string }> {
+  const held = snapshot.terms.find(t => t.session_id === sessionId && t.alive)
+  if (held) { termStore.activate(held.id); return { ok: true, detail: '' } }
+  return openTerm({ path, resume: sessionId })
 }
 
 export async function closeTerm(id: string): Promise<void> {

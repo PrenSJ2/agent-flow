@@ -32,6 +32,7 @@ export function AgentChatPanel({
     <SlidingPanel
       visible={visible}
       position={{ bottom: 64, right: 12 }}
+      reserve="right"
       zIndex={Z.chatPanel}
       width={CARD.chat.width}
       {...stopPropagationHandlers}

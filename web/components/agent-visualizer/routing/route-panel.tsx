@@ -54,6 +54,7 @@ export function RoutePanel({ routing }: { routing: RoutingSnapshot }) {
     <SlidingPanel
       visible={visible}
       position={{ top: 48, right: 12 }}
+      reserve="right"
       zIndex={Z.sidePanel}
       width={380}
     >

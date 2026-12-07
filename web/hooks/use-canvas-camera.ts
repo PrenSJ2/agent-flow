@@ -87,7 +87,7 @@ export function useCanvasCamera({
     const routing = routingStore.bounds()
     // The routes panel opens over the right of the canvas whenever something
     // in the routing view is selected; the tree is fitted into what is left.
-    const sideReserve = routing && routingStore.get().selection ? ROUTING_GEOMETRY.panelReserve : 0
+    const sideReserve = 0 // the canvas is laid out beside open panels, not under them
     const routingKey = routing
       ? `${Math.round(routing.minX)},${Math.round(routing.maxX)},${Math.round(routing.minY)},${Math.round(routing.maxY)},${sideReserve},${dimensions.width}x${dimensions.height}`
       : `${dimensions.width}x${dimensions.height}`

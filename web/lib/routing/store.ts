@@ -1,4 +1,5 @@
 import type { RoutesStatus } from './api'
+import { reopenSession } from '../term/store'
 import { hitTest, placeRouting, routingBounds, type Positions } from './layout'
 import { buildScene, parseRoot, EMPTY_SCENE, type CanvasRoot, type Scene } from './scene'
 import type { RouteRecord } from './types'
@@ -143,7 +144,14 @@ export const routingStore = {
     else {
       // A session nobody has open stands for the route that points at it.
       const via = snapshot.scene.routes.find(r => r.sessionNode === hit.node)
-      routingStore.select(via ? { type: 'route', id: via.route.id } : null)
+      const detail = () => routingStore.select(via ? { type: 'route', id: via.route.id } : null)
+      const ghost = snapshot.scene.ghosts.find(g => g.node === hit.node)
+      if (ghost && !ghost.planned && ghost.sessionId && ghost.path) {
+        // A session that ran and is idle: clicking it brings the
+        // conversation back in the Claude Code panel. If that cannot be
+        // done, the route's detail says what is known about it.
+        void reopenSession(ghost.sessionId, ghost.path).then(opened => { if (!opened.ok) detail() })
+      } else detail()
     }
     return true
   },

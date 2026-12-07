@@ -188,6 +188,7 @@ export function TimelinePanel({ visible, timelineEntries, currentTime, onClose }
     <SlidingPanel
       visible={visible}
       position={{ bottom: 72, left: 16, right: 16 }}
+      reserve="bottom"
       axis="Y"
       zIndex={Z.sidePanel}
       className="mx-auto"

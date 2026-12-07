@@ -63,6 +63,7 @@ export function SessionTranscriptPanel({
     <SlidingPanel
       visible={visible}
       position={{ right: 0, bottom: 0, top: 36 }}
+      reserve="right"
       zIndex={Z.transcriptPanel}
       width={CARD.transcript.width}
       {...stopPropagationHandlers}

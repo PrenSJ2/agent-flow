@@ -6,6 +6,7 @@ import { COLORS, ROLE_COLORS, getStateColor } from '@/lib/colors'
 import type { ConversationMessage } from '@/hooks/simulation/types'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { useVirtualList } from '@/hooks/use-virtual-list'
+import { useReserve } from '@/lib/canvas-insets'
 
 interface MessageFeedPanelProps {
   conversations: Map<string, ConversationMessage[]>
@@ -176,6 +177,8 @@ export function MessageFeedPanel({
   }, [selectedAgentId])
 
   const panelRef = useRef<HTMLDivElement>(null)
+  // Expanded it is a panel: the canvas is laid out clear of it.
+  useReserve('message-feed', 'left', expanded, panelRef, 24)
   const collapsePanel = useCallback(() => setExpanded(false), [])
   useClickOutside(panelRef, collapsePanel)
 

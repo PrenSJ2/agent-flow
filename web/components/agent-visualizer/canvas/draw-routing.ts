@@ -8,6 +8,7 @@ import type { RouteTone } from '@/lib/routing/route-path'
 import { ROUTER_NODE, type SceneRoute } from '@/lib/routing/scene'
 import { routingStore } from '@/lib/routing/store'
 import { drawPolygon, truncateText } from './draw-misc'
+import { termStore } from '@/lib/term/store'
 
 /**
  * The routing view, drawn on the ALL canvas underneath the agents.
@@ -36,6 +37,12 @@ const NAME_FONT = '12px monospace'
 /** Seconds for the prompt to cross one hop, and to rest before it repeats. */
 const HOP_SECONDS = 1.1
 const REST_SECONDS = 1.6
+const WAITING_SHOWN_MS = 30 * 60 * 1000
+/** A route this new is drawn arriving; an older one is already where it went. */
+const ARRIVING_MS = 20 * 1000
+// The trip being drawn: which route, and when it set off. A prompt travels
+// its route once -- when it arrives, or when you select it -- and stops.
+let trip: { key: string; start: number } = { key: '', start: 0 }
 
 interface Placed extends Point { r: number }
 
@@ -65,10 +72,13 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
 
 /** "2 waiting · 1 refused", from how the routes that reached a node ended. */
 function tally(routes: SceneRoute[], stoppedWord: string): { text: string; tone: RouteTone } | null {
-  const waiting = routes.filter(r => r.path.tone === 'waiting').length
+  // Routed and never started is only worth a count while it is recent: an
+  // hour on, nobody is waiting on it, and it is still listed in the routes.
+  const recent = (r: SceneRoute) => Date.now() - Date.parse(r.route.at) < WAITING_SHOWN_MS
+  const waiting = routes.filter(r => r.path.tone === 'waiting' && recent(r)).length
   const stopped = routes.filter(r => r.path.tone === 'stopped').length
   const parts: string[] = []
-  if (waiting) parts.push(`${waiting} waiting`)
+  if (waiting) parts.push(`${waiting} routed, not started`)
   if (stopped) parts.push(`${stopped} ${stoppedWord}`)
   if (parts.length === 0) return null
   return { text: parts.join(' · '), tone: stopped ? 'stopped' : 'waiting' }
@@ -235,8 +245,14 @@ export function drawRouting(
     ctx.stroke()
     ctx.setLineDash([])
     label(ctx, ghost.label, at.x, at.y + at.r + 5, COLORS.textDim)
-    label(ctx, ghost.planned ? 'not started' : 'not open here',
-      at.x, at.y + at.r + 19, COLORS.textMuted)
+    // What the dashed node is: a session tare knows about that is not
+    // running on the canvas. Idle ones reopen in the panel on a click.
+    const inPanel = ghost.sessionId !== null
+      && termStore.get().terms.some(t => t.alive && t.session_id === ghost.sessionId)
+    const state = ghost.planned ? 'not started'
+      : inPanel ? 'open in the panel'
+      : ghost.sessionId && ghost.path ? 'idle · click to reopen' : 'idle'
+    label(ctx, state, at.x, at.y + at.r + 19, inPanel ? COLORS.complete : COLORS.textMuted)
   }
 
   // ── The router ───────────────────────────────────────────────────────────
@@ -281,7 +297,17 @@ export function drawRouting(
   }
 
   // ── The prompt, travelling ───────────────────────────────────────────────
-  if (travelling) drawTravellingPrompt(ctx, travelling, router, place, time)
+  if (travelling) {
+    const chosen = selection !== null
+    const key = `${travelling.route.id}:${chosen}`
+    if (trip.key !== key) {
+      const arriving = Date.now() - Date.parse(travelling.route.at) < ARRIVING_MS
+      trip = { key, start: chosen || arriving ? time : Number.NEGATIVE_INFINITY }
+    }
+    drawTravellingPrompt(ctx, travelling, router, place, time - trip.start, chosen)
+  } else {
+    trip = { key: '', start: 0 }
+  }
 
   ctx.restore()
 }
@@ -289,7 +315,7 @@ export function drawRouting(
 /**
  * The prompt as a moving point, going as far as the route got and no further.
  *
- * It rests where it ended for a moment before repeating, because the resting
+ * It makes the trip once and rests where it ended, because the resting
  * place is the information: at the router for a route the router stopped, at
  * the hub for one that is waiting or was refused, on the session for one that
  * was delivered. A stopped route gets a ring where it stopped.
@@ -299,7 +325,8 @@ function drawTravellingPrompt(
   r: SceneRoute,
   router: Placed,
   place: (node: string | null, radius: number) => Placed | null,
-  time: number,
+  elapsed: number,
+  chosen: boolean,
 ) {
   const G = ROUTING_GEOMETRY
   const color = TONE[r.path.tone]
@@ -311,7 +338,10 @@ function drawTravellingPrompt(
 
   const hops = stops.length - 1
   const cycle = hops * HOP_SECONDS + REST_SECONDS
-  const t = time % cycle
+  // Once, not on a loop. A route you selected stays marked where it ended;
+  // one that merely arrived is left alone once it has got there.
+  if (elapsed > cycle && !chosen) return
+  const t = Math.min(Math.max(elapsed, 0), cycle)
   const hop = Math.min(Math.floor(t / HOP_SECONDS), hops)
   const resting = hop >= hops
   const last = stops[stops.length - 1]
@@ -330,7 +360,7 @@ function drawTravellingPrompt(
   }
 
   if (r.path.stoppedAt) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3)
+    const pulse = 0.6
     ctx.strokeStyle = color + alphaHex(0.35 + 0.4 * pulse)
     ctx.lineWidth = 2
     ctx.beginPath()

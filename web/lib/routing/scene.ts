@@ -69,6 +69,9 @@ export interface SceneGhost {
   label: string
   /** True when nothing was launched: the session is a plan. */
   planned: boolean
+  /** The session and where it ran, when known: enough to reopen it. */
+  sessionId: string | null
+  path: string | null
 }
 
 export interface SceneRoute {
@@ -168,6 +171,8 @@ export function buildScene(routes: RouteRecord[], roots: CanvasRoot[]): Scene {
           project: path.project,
           label: path.sessionId ? shortSession(path.sessionId) : (planned ? 'not launched' : 'starting'),
           planned,
+          sessionId: path.sessionId ?? null,
+          path: route.dispatch?.path ?? route.path ?? null,
         })
       } else if (!planned) {
         seen.planned = false
