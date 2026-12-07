@@ -54,7 +54,7 @@ export function TareShell() {
   )
 
   return (
-    <div className="w-full h-full flex flex-col" style={{ background: COLORS.void }}>
+    <div className="w-full h-full flex flex-col overflow-hidden" style={{ background: COLORS.void }}>
       <div
         className="flex items-center gap-1 px-2 py-1 flex-shrink-0"
         style={{ borderBottom: `1px solid ${COLORS.holoBg10}` }}
@@ -68,7 +68,7 @@ export function TareShell() {
         {tab('memory', 'MEMORY')}
       </div>
 
-      <div className="flex-1 relative overflow-hidden">
+      <div className="flex-1 min-h-0 relative overflow-hidden">
         <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
           <AgentVisualizer />
         </div>

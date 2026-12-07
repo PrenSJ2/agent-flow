@@ -118,7 +118,7 @@ export function statusHelp(status: RoutesStatus): string {
       return `The tare console at ${CONSOLE_URL} has the routing API but did not answer with the routes. `
         + 'Its own output says why.'
     case 'no-console':
-      return `Nothing is listening at ${CONSOLE_URL}. Start it with: tare console --start`
+      return `Nothing is listening at ${CONSOLE_URL}. Start it with: tare up`
     case 'fixture':
       return 'These are built-in sample records, not this machine\'s routes. Remove ?routes=fixture to read the real log.'
     default:
@@ -140,6 +140,70 @@ export interface PromptRequest {
   target?: string
   /** Start or continue a session. Off unless asked for. */
   launch?: boolean
+  /**
+   * The route id of the previous message in this conversation. The prompt is
+   * then sent as the next message of the session that route started, and the
+   * router is not asked to choose a project again.
+   */
+  follow?: string
+}
+
+/** A project a prompt can be sent to, as `GET /api/projects` lists it. */
+export interface ProjectChoice {
+  name: string
+  path: string
+  live_sessions: number
+}
+
+/** What a launched route's session has said so far: `GET /api/reply`. */
+export interface Reply {
+  state: 'none' | 'running' | 'done' | 'failed'
+  text: string
+  /** What it is doing at this moment, e.g. `Bash: npm test`. */
+  doing: string
+  detail: string
+  session_id: string | null
+  cost?: number | null
+}
+
+/** The projects to offer. Empty when the API is older or not there. */
+export async function loadProjects(fetchImpl: Fetch): Promise<ProjectChoice[]> {
+  try {
+    const res = await fetchImpl(`${CONSOLE_URL}/api/projects`, { cache: 'no-store' })
+    if (!res.ok) return []
+    const body = await res.json() as { projects?: unknown }
+    if (!Array.isArray(body.projects)) return []
+    return body.projects.flatMap(raw => {
+      const p = raw as Record<string, unknown> | null
+      return p && typeof p.name === 'string' && p.name
+        ? [{ name: p.name, path: typeof p.path === 'string' ? p.path : '',
+             live_sessions: typeof p.live_sessions === 'number' ? p.live_sessions : 0 }]
+        : []
+    })
+  } catch {
+    return []
+  }
+}
+
+/** Null when there is no answer to read; the caller keeps what it had. */
+export async function loadReply(fetchImpl: Fetch, routeId: string): Promise<Reply | null> {
+  try {
+    const res = await fetchImpl(`${CONSOLE_URL}/api/reply?route=${encodeURIComponent(routeId)}`, { cache: 'no-store' })
+    if (!res.ok) return null
+    const r = await res.json() as Record<string, unknown>
+    const state = r.state
+    if (state !== 'none' && state !== 'running' && state !== 'done' && state !== 'failed') return null
+    return {
+      state,
+      text: typeof r.text === 'string' ? r.text : '',
+      doing: typeof r.doing === 'string' ? r.doing : '',
+      detail: typeof r.detail === 'string' ? r.detail : '',
+      session_id: typeof r.session_id === 'string' ? r.session_id : null,
+      cost: typeof r.cost === 'number' ? r.cost : null,
+    }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -170,6 +234,7 @@ export function saysRouterMissing(detail: string): boolean {
 export async function sendPrompt(fetchImpl: Fetch, request: PromptRequest): Promise<PromptOutcome> {
   const body: Record<string, unknown> = { prompt: request.prompt, launch: request.launch === true }
   if (request.target) body.target = request.target
+  if (request.follow) body.follow = request.follow
 
   let answer: unknown
   try {
@@ -197,7 +262,7 @@ export async function sendPrompt(fetchImpl: Fetch, request: PromptRequest): Prom
     } else if (await consoleIsUp(fetchImpl)) {
       message = 'This tare console has no prompt API. It predates routing: update tare and restart the console.'
     } else {
-      message = `The tare console is not running at ${CONSOLE_URL}. Start it with: tare console --start`
+      message = `The tare console is not running at ${CONSOLE_URL}. Start it with: tare up`
     }
     return { state: 'unreachable', message }
   }
