@@ -181,7 +181,7 @@ function asInfo(raw: Record<string, unknown> | null): TermInfo | null {
 
 /** Where a new Claude Code session should start. Exactly one of the three. */
 export type TermPlace =
-  | { route: string }
+  | { route: string; prompt?: string }
   | { project: string; prompt?: string }
   | { path: string; prompt?: string; resume?: string }
 

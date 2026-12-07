@@ -25,6 +25,16 @@ export function computeControlPoints(fromX: number, fromY: number, toX: number, 
   const dx = toX - fromX, dy = toY - fromY
   const dist = Math.sqrt(dx * dx + dy * dy)
   if (dist < 1) return null
+  // A line down the tree leaves its parent going straight down and arrives
+  // at its child going straight down, so siblings' lines spread like the
+  // ribs of a fan and never sweep sideways across each other.
+  if (dy > 60) {
+    return {
+      cp1x: fromX, cp1y: fromY + dy * 0.55,
+      cp2x: toX, cp2y: toY - dy * 0.55,
+      dist, dx, dy,
+    }
+  }
   const curvature = dist * BEAM.curvature
   const perpX = -dy / dist * curvature, perpY = dx / dist * curvature
   return {

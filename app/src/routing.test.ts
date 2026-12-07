@@ -604,3 +604,43 @@ test('a session\'s workflow agents are found beside its own subagents, and a run
     ['agent-a1.jsonl', path.join('workflows', 'wf_13db4e47-996', 'agent-b2.jsonl')])
   fs.rmSync(dir, { recursive: true })
 })
+
+test('agents fan down under their session: below their parent, in their own columns, clear of the fleet next door', async () => {
+  const { layoutFleets, FLEET } = await import('../../web/lib/fleet-layout')
+  const node = (id: string, parentId: string | null = null) => ({ id, parentId, x: 0, y: 0, pinned: false })
+  const roots = [node('a'), node('b'), node('c')]
+  const agents = [
+    ...roots,
+    // Fourteen under one session, as a run of workflows leaves them.
+    ...Array.from({ length: 14 }, (_, i) => node(`a${i}`, 'a')),
+    node('b0', 'b'), node('b1', 'b'), node('b0x', 'b0'), node('b0y', 'b0'),
+  ]
+  layoutFleets(agents, roots, 460)
+  const at = new Map(agents.map(a => [a.id, a]))
+  // Every agent is below its parent.
+  for (const a of agents) if (a.parentId) assert.ok(a.y > at.get(a.parentId)!.y, `${a.id} is below its parent`)
+  // No two agents share a spot: a slot apart on a row, or on different rows.
+  for (let i = 0; i < agents.length; i++) {
+    for (let j = i + 1; j < agents.length; j++) {
+      const dx = Math.abs(agents[i].x - agents[j].x), dy = Math.abs(agents[i].y - agents[j].y)
+      assert.ok(dx >= FLEET.slot - 1e-6 || dy >= FLEET.drop - 1e-6, `${agents[i].id} and ${agents[j].id} overlap`)
+    }
+  }
+  // Fourteen wrap into balanced rows rather than one very wide one.
+  assert.deepEqual([...new Set(agents.filter(a => a.parentId === 'a').map(a => a.y))].length, 3)
+  // Each fleet keeps to its own side of its neighbour.
+  const span = (root: string) => {
+    const xs = agents.filter(a => a.id.startsWith(root)).map(a => a.x)
+    return [Math.min(...xs), Math.max(...xs)]
+  }
+  assert.ok(span('a')[1] + FLEET.slot <= span('b')[0] + 1e-6)
+  assert.ok(span('b')[1] + FLEET.slot <= span('c')[0] + 1e-6)
+  // Roots are in one row, and the whole thing is centred.
+  assert.deepEqual(roots.map(r => r.y), [0, 0, 0])
+  // A dragged agent stays put, and its children hang under where it is.
+  const pinned = { ...node('p', 'c'), x: 5000, y: 900, pinned: true }
+  const child = node('pc', 'p')
+  layoutFleets([...agents, pinned, child], roots, 460)
+  assert.deepEqual([pinned.x, pinned.y], [5000, 900])
+  assert.deepEqual([child.x, child.y], [5000, 900 + FLEET.drop])
+})

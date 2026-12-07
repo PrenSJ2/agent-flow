@@ -5,7 +5,7 @@ import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
 import { submitPrompt } from '@/hooks/use-routing'
 import { loadProjects, type ProjectChoice, type PromptOutcome, type PromptRequest } from '@/lib/routing/api'
-import { chooseDirectory, openTerm, type TermPlace } from '@/lib/term/store'
+import { chooseDirectory, openTerm, uploadFile, type TermPlace } from '@/lib/term/store'
 import { describeRoute } from '@/lib/routing/route-path'
 import { routingStore } from '@/lib/routing/store'
 import { showRouting } from '@/lib/tare-bus'
@@ -21,6 +21,10 @@ import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
  *
  * With a project chosen and nothing typed, it just opens the project: a new
  * conversation with nothing said yet.
+ *
+ * Files and images can be pasted, dropped or attached, as in Claude Code.
+ * A browser hands over a file's contents and never its path, so each one is
+ * saved by the API and its path goes at the end of the message.
  *
  * "route only" is the opt-out: it shows where a prompt would go and starts
  * nothing. The choice is remembered.
@@ -44,8 +48,25 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const [target, setTarget] = useState('')
   /** A folder picked with "other": used when `target` is CHOSEN. */
   const [folder, setFolder] = useState('')
+  /** Files pasted, dropped or attached, saved and waiting to be sent. */
+  const [files, setFiles] = useState<{ name: string; path: string }[]>([])
+  const [adding, setAdding] = useState(0)
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const attach = useCallback(async (picked: File[]) => {
+    if (picked.length === 0) return
+    setNote('')
+    setAdding(n => n + picked.length)
+    for (const file of picked) {
+      const saved = await uploadFile(file)
+      setAdding(n => n - 1)
+      if (saved.path) setFiles(held => [...held, { name: file.name || 'pasted image', path: saved.path! }])
+      else setNote(`${file.name || 'the pasted file'}: ${saved.detail || 'could not be added'}`)
+    }
+    inputRef.current?.focus()
+  }, [])
 
   useEffect(() => { setLaunchState(storedLaunch()) }, [])
   const setLaunch = useCallback((next: boolean) => {
@@ -83,7 +104,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   /** Open Claude Code somewhere, and say so here if it could not be. */
   const open = useCallback(async (place: TermPlace) => {
     const opened = await openTerm(place)
-    if (opened.ok) setPrompt('')
+    if (opened.ok) { setPrompt(''); setFiles([]) }
     else setNote(opened.detail || 'Claude Code could not be started.')
     return opened.ok
   }, [])
@@ -93,16 +114,22 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
     setAnswer(null)
     setNote('')
     const named = where && where !== CHOSEN ? where : undefined
+    // What the session is told: the words, then where the files are.
+    const full = [text, files.map(f => f.path).join(' ')].filter(Boolean).join('\n\n')
     if (where === CHOSEN) {
       // A folder you chose yourself: there is nothing for the router to decide.
       if (!folder) return
       setSending(true)
-      await open({ path: folder, prompt: text })
+      await open({ path: folder, prompt: full })
     } else if (!text) {
-      // Nothing typed and a project picked: open it, with nothing said yet.
-      if (!named) return
+      // Nothing typed and a project picked: open it, with nothing said yet
+      // (or with just the files).
+      if (!named) {
+        if (files.length) setNote('Say what you want done with it, or pick a project to open it in.')
+        return
+      }
       setSending(true)
-      await open({ project: named })
+      await open({ project: named, prompt: full })
     } else {
       setSending(true)
       const request: PromptRequest = { prompt: text, target: named, launch: false }
@@ -112,7 +139,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
         && (route.kind === 'project' || route.kind === 'new')
       if (placed && route && launch) {
         // Routed to a project: Claude Code opens there with the prompt.
-        await open({ route: route.id })
+        await open({ route: route.id, prompt: full })
         // The conversation is in the terminal panel now; the routes panel is
         // not opened over what is left of the canvas. The route is still
         // drawn there, and one click on it opens the detail.
@@ -126,7 +153,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
       }
     }
     setSending(false)
-  }, [sending, folder, launch, open])
+  }, [sending, folder, launch, open, files])
 
   // "/" focuses the bar from anywhere that is not already a text field.
   useEffect(() => {
@@ -148,7 +175,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
 
   const text = prompt.trim()
   const submit = () => send(text, target)
-  const idle = sending || (!text && !target)
+  const idle = sending || adding > 0 || (!text && !target && files.length === 0)
   const accent = launch ? COLORS.holoBase : COLORS.textMuted
   const folderName = folder.replace(/\/+$/, '').split('/').pop() || folder
 
@@ -156,11 +183,44 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
     <div
       className="flex-shrink-0 font-mono"
       style={{ borderTop: `1px solid ${COLORS.holoBg10}`, background: COLORS.panelBg }}
+      onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={e => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        void attach([...e.dataTransfer.files])
+      }}
     >
       <div className="mx-auto flex flex-col gap-2 px-3 py-2" style={{ maxWidth: 980 }}>
         {note && (
           <div role="status" className={`${TYPE.small} px-1`} style={{ color: COLORS.waiting_permission }}>
             {note}
+          </div>
+        )}
+
+        {(files.length > 0 || adding > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {files.map(file => (
+              <span
+                key={file.path}
+                title={file.path}
+                className={`${TYPE.micro} flex items-center gap-1 px-1.5 py-0.5 rounded`}
+                style={{ border: `1px solid ${COLORS.holoBorder12}`, color: COLORS.textPrimary }}
+              >
+                {file.name}
+                <button
+                  onClick={() => setFiles(held => held.filter(f => f.path !== file.path))}
+                  aria-label={`remove ${file.name}`}
+                  style={{ background: 'transparent', border: 'none', padding: 0, color: COLORS.textMuted, cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            {adding > 0 && (
+              <span className={TYPE.micro} style={{ color: COLORS.textMuted }}>
+                adding {adding} file{adding === 1 ? '' : 's'}…
+              </span>
+            )}
           </div>
         )}
 
@@ -229,6 +289,13 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               }
             }}
             disabled={sending}
+            onPaste={e => {
+              // An image or file on the clipboard is attached; text is pasted as text.
+              const pasted = [...e.clipboardData.files]
+              if (pasted.length === 0) return
+              e.preventDefault()
+              void attach(pasted)
+            }}
             placeholder={target
               ? 'Say what you want, or press Enter to just open it'
               : 'Say what you want; tare picks the project'}
@@ -239,6 +306,20 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               color: COLORS.textPrimary, outline: 'none',
             }}
           />
+          <input
+            ref={fileRef} type="file" multiple hidden
+            onChange={e => { void attach([...(e.target.files ?? [])]); e.target.value = '' }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={sending}
+            title="Add files or images to the message. You can also paste or drop them here."
+            className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
+            style={{ background: 'transparent', border: `1px solid ${COLORS.holoBg10}`, color: COLORS.textMuted, cursor: 'pointer' }}
+          >
+            attach
+          </button>
           <button
             type="button"
             onClick={() => setLaunch(!launch)}

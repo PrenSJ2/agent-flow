@@ -126,6 +126,12 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
       for (const tc of toolCalls.values()) {
         if (Math.abs(cx - tc.x) < TOOL_CARD_W && Math.abs(cy - tc.y) < TOOL_CARD_H) return true
       }
+      // Not over another agent or the label under it.
+      for (const other of agents.values()) {
+        if (other.id === agent.id) continue
+        if (Math.abs(cx - other.x) < TOOL_CARD_W / 2 + 60
+          && cy > other.y - 60 - TOOL_CARD_H / 2 && cy < other.y + 95 + TOOL_CARD_H / 2) return true
+      }
       return false
     }
 
