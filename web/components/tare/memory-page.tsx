@@ -5,6 +5,7 @@ import { COLORS } from '@/lib/colors'
 import { HEADING } from '@/lib/type'
 import { useHarness } from '@/hooks/use-harness'
 import { Stats, Unreachable } from './skills-page'
+import { Preferences } from './preferences'
 
 /**
  * What the tooling has learned about itself.
@@ -17,7 +18,7 @@ import { Stats, Unreachable } from './skills-page'
  * actually leans on.
  */
 export function MemoryPage() {
-  const { data, reachable } = useHarness()
+  const { data, reachable, reload } = useHarness()
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
 
@@ -76,7 +77,7 @@ export function MemoryPage() {
         type="search"
         value={query}
         onChange={e => setQuery(e.target.value)}
-        placeholder="search findings, projects, capabilities, files…"
+        placeholder="search choices, findings, projects, capabilities, files…"
         className="px-2 py-1 rounded text-[14px] font-mono w-full max-w-md"
         style={{
           background: 'transparent', color: COLORS.textPrimary,
@@ -90,6 +91,7 @@ export function MemoryPage() {
       />
 
       <Stats items={[
+        ['standing choices', String((data.memory.preferences?.items ?? []).length)],
         ['findings', String(totalFindings)],
         ['searches', String(counts.lookup ?? 0)],
         ['invocations mined', String(counts.invocation ?? 0)],
@@ -108,6 +110,15 @@ export function MemoryPage() {
           {' '}file(s) matching &quot;{query}&quot;
         </div>
       )}
+
+      {/* What was decided, above what was learned: these are the ones that
+          change what a new prompt is given. */}
+      <Preferences
+        items={data.memory.preferences?.items ?? []}
+        injections={data.memory.preferences?.injections ?? 0}
+        needle={needle}
+        onChanged={reload}
+      />
 
       {/* The knowledge base. Above "learned from use" deliberately: this is
           what was learned about the systems being built, which is the half

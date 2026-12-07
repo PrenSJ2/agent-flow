@@ -1,22 +1,22 @@
 'use client'
 
 import { useEffect, useLayoutEffect } from 'react'
-import { useRouting, useRoutesPolling } from '@/hooks/use-routing'
+import { useRouting } from '@/hooks/use-routing'
 import { routingStore } from '@/lib/routing/store'
-import { PromptBox } from './prompt-box'
 import { RoutePanel } from './route-panel'
 
 /**
  * Everything the routing view adds around the canvas, behind one mount point.
  *
  * The visualizer's root component gets a single line for this and nothing
- * else: it says whether the ALL view is showing, and the rest -- the poll, the
- * prompt box, the panel, telling the canvas and the layout to draw the router
- * -- happens in here and in the store, so the root stays about agents.
+ * else: it says whether the ALL view is showing, and the rest -- the panel,
+ * telling the canvas and the layout to draw the router -- happens in here and
+ * in the store, so the root stays about agents. The prompt bar and the poll
+ * that keeps routes current belong to the shell: they are there on every tab.
  *
  * The routing view exists only on ALL. A single-session canvas is one
  * session's agents; a router that decides between projects has no place on
- * it, and a prompt box there would read as talking to that session.
+ * it.
  */
 export function RoutingLayer({ allView }: { allView: boolean }) {
   // Layout effect, not effect: the store has to know before the canvas paints
@@ -26,7 +26,6 @@ export function RoutingLayer({ allView }: { allView: boolean }) {
   }, [allView])
   useEffect(() => () => routingStore.setActive(false), [])
 
-  useRoutesPolling(allView)
   const routing = useRouting()
 
   // Escape closes the panel, as it closes every other selection here. Not
@@ -42,10 +41,5 @@ export function RoutingLayer({ allView }: { allView: boolean }) {
   }, [])
 
   if (!allView) return null
-  return (
-    <>
-      <RoutePanel routing={routing} />
-      <PromptBox />
-    </>
-  )
+  return <RoutePanel routing={routing} />
 }

@@ -8,7 +8,7 @@ import { AGENT_SPAWN_DISTANCE, ROOT_SPACING } from '@/lib/canvas-constants'
 import { pushTimelineBlock, type ProcessEventContext, type MutableEventState } from './process-event'
 import { edgeId, asString, asBoolean } from './types'
 import { compareRootsByProject } from '@/lib/routing/scene'
-import { ringPositions } from '@/lib/routing/layout'
+import { gridPositions } from '@/lib/routing/layout'
 
 function countRoots(state: MutableEventState, exclude: string): number {
   let n = 0
@@ -17,18 +17,11 @@ function countRoots(state: MutableEventState, exclude: string): number {
 }
 
 /**
- * Lay every session root out evenly on one ring.
+ * Lay every session root out in a wide grid.
  *
- * Called whenever a root appears, because the ring's size depends on how many
- * there are: placing each new root at the widest gap and leaving the others
- * alone gave a lumpy ring whose radius was chosen for whatever the count
- * happened to be at the time.
- *
- * The radius is derived from the neighbour spacing rather than fixed --
- * `spacing / (2 sin(pi/n))` is the circle on which n points sit exactly
- * `spacing` apart -- so two sessions sit close together and twelve spread out
- * only as far as they must. A fixed radius does the opposite: needlessly wide
- * for two, cramped for twelve.
+ * Called whenever a root appears, because the grid's shape depends on how
+ * many there are. Roots are ordered by project first, so one project's
+ * sessions sit side by side.
  *
  * Children move with their root. Without that the re-layout tears each fleet
  * apart and leaves subagents orbiting where their parent used to be.
@@ -45,8 +38,9 @@ export function respaceRoots(state: MutableEventState): void {
   // placed and send every fleet sliding to a new spoke.
   roots.sort(compareRootsByProject)
 
-  // Grouped by project on the ALL canvas; the same even ring as ever elsewhere.
-  const ring = ringPositions(roots.map(root => root.id), ROOT_SPACING)
+  // A wide grid, not a ring: a ring is as tall as it is wide, and fitting
+  // one into a short wide view zooms out until the names are unreadable.
+  const ring = gridPositions(roots.length, ROOT_SPACING)
 
   // Which root each agent belongs to, so children can be carried along.
   const rootOf = new Map<string, string>()

@@ -510,9 +510,9 @@ export function Stats({ items }: { items: [string, string][] }) {
 export function Unreachable() {
   return (
     <div className="p-6 text-[14px] font-mono leading-relaxed" style={{ color: COLORS.textMuted }}>
-      tare console not reachable at {HARNESS_URL}
+      tare is not answering at {HARNESS_URL}
       <br /><br />
-      start it with <span style={{ color: COLORS.textPrimary }}>tare console --start</span>
+      start it with <span style={{ color: COLORS.textPrimary }}>tare up</span>
     </div>
   )
 }

@@ -141,6 +141,10 @@ export function AgentCanvas({
       for (const entry of entries) {
         const w = entry.contentRect.width
         const h = entry.contentRect.height
+        // Hidden behind another tab, the container measures 0 by 0. That is
+        // not a size to lay anything out for: the camera would fit the whole
+        // canvas into nothing and still be there when the tab came back.
+        if (w === 0 || h === 0) continue
         setDimensions({ width: w, height: h })
         bloomRef.current?.resize(w * dpr, h * dpr)
       }

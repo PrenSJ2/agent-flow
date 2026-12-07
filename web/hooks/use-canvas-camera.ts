@@ -85,9 +85,12 @@ export function useCanvasCamera({
     // they are fitted too -- and on ALL with nothing running they are all
     // there is. Keyed by value: they move with the layout, not with a new Map.
     const routing = routingStore.bounds()
+    // The routes panel opens over the right of the canvas whenever something
+    // in the routing view is selected; the tree is fitted into what is left.
+    const sideReserve = routing && routingStore.get().selection ? ROUTING_GEOMETRY.panelReserve : 0
     const routingKey = routing
-      ? `${Math.round(routing.minX)},${Math.round(routing.maxX)},${Math.round(routing.minY)},${Math.round(routing.maxY)}`
-      : ''
+      ? `${Math.round(routing.minX)},${Math.round(routing.maxX)},${Math.round(routing.minY)},${Math.round(routing.maxY)},${sideReserve},${dimensions.width}x${dimensions.height}`
+      : `${dimensions.width}x${dimensions.height}`
     if (agents.size === 0 && !routing) return null
 
     // Return cached result if inputs haven't changed (reference equality —
@@ -167,12 +170,15 @@ export function useCanvasCamera({
     const boundsH = maxY - minY + padding * 2
     const centerX = (minX + maxX) / 2
     const centerY = (minY + maxY) / 2
-    // On ALL the prompt box sits over the bottom of the canvas. Fitting to
-    // the full height puts whatever is lowest in the layout underneath it.
-    const usableH = Math.max(240, dimensions.height - (routing ? ROUTING_GEOMETRY.promptBoxReserve : 0))
-    const scale = Math.min(dimensions.width / boundsW, usableH / boundsH, 2)
+    // On ALL the tree is fitted clear of the timeline bar at the bottom of
+    // the canvas; fitting to the full height puts the lowest row under it.
+    const usableH = Math.max(240, dimensions.height - (routing ? ROUTING_GEOMETRY.bottomReserve : 0))
+    // Only where there is room to give: on a narrow window the panel covers
+    // most of the canvas whatever is done, and squeezing the tree helps nobody.
+    const usableW = dimensions.width - sideReserve >= 520 ? dimensions.width - sideReserve : dimensions.width
+    const scale = Math.min(usableW / boundsW, usableH / boundsH, 2)
     const result = {
-      x: dimensions.width / 2 - centerX * scale,
+      x: usableW / 2 - centerX * scale,
       y: usableH / 2 - centerY * scale,
       scale,
     }

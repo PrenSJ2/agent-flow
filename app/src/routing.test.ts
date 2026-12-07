@@ -7,7 +7,7 @@ import {
   buildScene, compareRootsByProject, parseRoot, projectNode, ghostNode, ROUTER_NODE,
 } from '../../web/lib/routing/scene'
 import {
-  placeRouting, ringPositions, hitTest, routingBounds, ROUTING_GEOMETRY, type Point,
+  placeRouting, gridPositions, hitTest, routingBounds, ROUTING_GEOMETRY, type Point,
 } from '../../web/lib/routing/layout'
 import {
   loadRoutes, sendPrompt, saysRouterMissing, statusLabel, CONSOLE_URL, type Fetch,
@@ -264,7 +264,7 @@ test('a new project stops being proposed once a session has started in it', () =
   assert.equal(buildScene([started], []).projects[0].proposed, false)
 })
 
-test('roots are ordered by project first, so a ring starts grouped', () => {
+test('roots are ordered by project first, so a project\'s sessions sit together', () => {
   const roots = [
     { id: 'tare#1111/orchestrator', spawnTime: 1 },
     { id: 'homelab#2222/orchestrator', spawnTime: 2 },
@@ -281,40 +281,26 @@ test('roots are ordered by project first, so a ring starts grouped', () => {
 // ── The layout ──────────────────────────────────────────────────────────────
 
 const noRoots = () => null
-const radiusOf = (p: Point) => Math.hypot(p.x, p.y)
-const angleOf = (p: Point) => Math.atan2(p.y, p.x)
 const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
-test('untagged roots keep exactly the even ring they had', () => {
-  // Every canvas but ALL. n points, each `spacing` from its neighbours.
-  const ring = ringPositions(['a', 'b', 'c'], 460)
-  assert.equal(ring.length, 3)
-  const radius = 460 / (2 * Math.sin(Math.PI / 3))
-  ring.forEach((p, i) => {
-    const angle = (i / 3) * Math.PI * 2
-    assert.ok(Math.abs(p.x - Math.cos(angle) * radius) < 1e-9)
-    assert.ok(Math.abs(p.y - Math.sin(angle) * radius) < 1e-9)
-  })
-  assert.ok(Math.abs(apart(ring[0], ring[1]) - 460) < 1e-6)
-})
-
-test('tagged roots sit in clusters, with a wider gap between projects than within one', () => {
-  const ids = ['homelab#1111/orchestrator', 'tare#2222/orchestrator', 'tare#3333/orchestrator', 'tare#4444/orchestrator']
-  const ring = ringPositions(ids, 460)
-  // All on one ring, and far enough out that a hub fits half-way.
-  for (const p of ring) assert.ok(Math.abs(radiusOf(p) - radiusOf(ring[0])) < 1e-9)
-  assert.ok(radiusOf(ring[0]) >= ROUTING_GEOMETRY.minSessionRing)
-  const within = apart(ring[1], ring[2])
-  assert.ok(Math.abs(within - apart(ring[2], ring[3])) < 1e-6, 'even inside a cluster')
-  assert.ok(apart(ring[0], ring[1]) > within * 1.3, 'homelab stands apart from tare')
-  assert.ok(apart(ring[3], ring[0]) > within * 1.3, 'on both sides')
-})
-
-test('a second session does not swing the first one round the router', () => {
-  // A lone root spawns on angle zero; the cluster it becomes is centred there.
-  const two = ringPositions(['tare#1111/orchestrator', 'tare#2222/orchestrator'], 460)
-  assert.ok(Math.abs(angleOf(two[0]) + angleOf(two[1])) < 1e-9, 'symmetric about angle zero')
-  assert.ok(Math.abs(angleOf(two[0])) < Math.PI / 2)
+test('sessions are laid out in a wide grid centred on the origin', () => {
+  assert.deepEqual(gridPositions(0, 460), [])
+  assert.deepEqual(gridPositions(1, 460), [{ x: 0, y: 0 }])
+  // Up to four in one row: wide and shallow, like the window it has to fit.
+  const three = gridPositions(3, 460)
+  assert.deepEqual(three.map(p => p.y), [0, 0, 0])
+  assert.deepEqual(three.map(p => p.x), [-460, 0, 460])
+  // Eight are two rows of four, and a short last row is centred.
+  const eight = gridPositions(8, 460)
+  assert.equal(new Set(eight.map(p => p.y)).size, 2)
+  const five = gridPositions(5, 460)
+  const last = five.filter(p => p.y > 0)
+  assert.ok(Math.abs(last.reduce((sum, p) => sum + p.x, 0)) < 1e-9, 'the short row is centred')
+  for (const grid of [three, five, eight]) {
+    for (let i = 0; i < grid.length; i++) {
+      for (let j = i + 1; j < grid.length; j++) assert.ok(apart(grid[i], grid[j]) >= 460 - 1e-9)
+    }
+  }
 })
 
 test('off the ALL view nothing is placed', () => {
@@ -326,66 +312,82 @@ test('on ALL with no routes and no sessions there is still a router, at the cent
   assert.deepEqual([...positions], [[ROUTER_NODE, { x: 0, y: 0 }]])
 })
 
-test('a hub sits between the router and its own sessions', () => {
+test('the tree reads downward: router, then hubs, then sessions', () => {
   const ids = ['homelab#1111/orchestrator', 'tare#2222/orchestrator', 'tare#3333/orchestrator']
-  const ring = ringPositions(ids, 460)
-  const at = new Map(ids.map((id, i) => [id, ring[i]]))
+  const grid = gridPositions(ids.length, 460)
+  const at = new Map(ids.map((id, i) => [id, grid[i]]))
   const scene = buildScene([], ids.map(id => parseRoot(id)!))
   const positions = placeRouting(true, scene, id => at.get(id) ?? null)
+  const G = ROUTING_GEOMETRY
 
+  const router = positions.get(ROUTER_NODE)!
   const homelab = positions.get(projectNode('homelab'))!
-  assert.ok(Math.abs(radiusOf(homelab) - ROUTING_GEOMETRY.hubRing) < 1e-9)
-  assert.ok(Math.abs(angleOf(homelab) - angleOf(ring[0])) < 1e-9, 'on the spoke to its one session')
-
-  // tare's hub points between its two sessions, nearer each than the router is.
   const tare = positions.get(projectNode('tare'))!
-  for (const session of [ring[1], ring[2]]) assert.ok(apart(tare, session) < radiusOf(session))
-  assert.ok(apart(tare, ring[0]) > apart(homelab, ring[0]))
+  assert.equal(homelab.y, grid[0].y - G.levelGap)
+  assert.equal(tare.y, homelab.y)
+  assert.equal(router.y, homelab.y - G.levelGap)
+  // Each hub is above its own sessions; tare's is above the middle of its two.
+  assert.equal(homelab.x, grid[0].x)
+  assert.equal(tare.x, (grid[1].x + grid[2].x) / 2)
+  // And the router is centred over the hubs.
+  assert.equal(router.x, (homelab.x + tare.x) / 2)
 })
 
-test('sessions either side of the 180 degree seam put their hub on the left, not the right', () => {
+test('hubs never close up on each other, however the sessions were dragged', () => {
   const at = new Map<string, Point>([
-    ['tare#1111/orchestrator', { x: -400, y: 60 }],
-    ['tare#2222/orchestrator', { x: -400, y: -60 }],
+    ['tare#1111/orchestrator', { x: 10, y: 0 }],
+    ['notes#2222/orchestrator', { x: 0, y: 40 }],
   ])
   const scene = buildScene([], [...at.keys()].map(id => parseRoot(id)!))
-  const hub = placeRouting(true, scene, id => at.get(id) ?? null).get(projectNode('tare'))!
-  assert.ok(hub.x < -200 && Math.abs(hub.y) < 1e-6)
+  const positions = placeRouting(true, scene, id => at.get(id) ?? null)
+  const gap = Math.abs(positions.get(projectNode('tare'))!.x - positions.get(projectNode('notes'))!.x)
+  assert.ok(gap >= ROUTING_GEOMETRY.hubSpacing)
 })
 
-test('the whole fixture places every node on its ring, and no two on one spot', () => {
+test('the whole fixture places every node, and no two on one spot', () => {
   const ids = ['tare#c90d/orchestrator', 'tare#1111/orchestrator', 'notes#9999/orchestrator']
     .sort((a, b) => compareRootsByProject({ id: a, spawnTime: 0 }, { id: b, spawnTime: 0 }))
-  const ring = ringPositions(ids, 460)
-  const at = new Map(ids.map((id, i) => [id, ring[i]]))
+  const grid = gridPositions(ids.length, 460)
+  const at = new Map(ids.map((id, i) => [id, grid[i]]))
   const scene = buildScene(FIXTURE_ROUTES, ids.map(id => parseRoot(id)!))
   const positions = placeRouting(true, scene, id => at.get(id) ?? null)
 
   assert.equal(positions.size, 1 + scene.projects.length + scene.ghosts.length)
-  for (const project of scene.projects) {
-    assert.ok(Math.abs(radiusOf(positions.get(project.node)!) - ROUTING_GEOMETRY.hubRing) < 1e-9, project.name)
-  }
+  const hubY = positions.get(projectNode('tare'))!.y
+  for (const project of scene.projects) assert.equal(positions.get(project.node)!.y, hubY, project.name)
   for (const ghost of scene.ghosts) {
-    assert.ok(Math.abs(radiusOf(positions.get(ghost.node)!) - ROUTING_GEOMETRY.ghostRing) < 1e-9)
+    assert.equal(positions.get(ghost.node)!.y, hubY + ROUTING_GEOMETRY.ghostDrop)
   }
   // Nothing the layout places may land on anything else it places, or on a
   // session: a node drawn under another cannot be read or clicked.
-  const all = [...positions.values(), ...ring]
+  const all = [...positions.values(), ...grid]
   for (let i = 0; i < all.length; i++) {
     for (let j = i + 1; j < all.length; j++) {
       assert.ok(apart(all[i], all[j]) > 60, `nodes ${i} and ${j} are ${apart(all[i], all[j]).toFixed(0)} apart`)
     }
   }
-  // The route to the session that IS on the canvas ends on it; the stand-in
-  // for the one that is not keeps off its project's spoke.
+  // The route to the session that IS on the canvas ends on it.
   const continued = scene.routes.find(r => r.route.id === CONTINUED)!
   assert.equal(continued.sessionNode, 'tare#c90d/orchestrator')
+})
+
+test('with nothing running, the projects hang in a row under the router', () => {
+  const scene = buildScene(FIXTURE_ROUTES, [])
+  const positions = placeRouting(true, scene, noRoots)
+  const router = positions.get(ROUTER_NODE)!
+  const xs = scene.projects.map(project => positions.get(project.node)!.x).sort((a, b) => a - b)
+  for (const project of scene.projects) {
+    assert.equal(positions.get(project.node)!.y, router.y + ROUTING_GEOMETRY.levelGap)
+  }
+  assert.ok(Math.abs(router.x - (xs[0] + xs[xs.length - 1]) / 2) < 1e-9)
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= ROUTING_GEOMETRY.hubSpacing - 1e-9)
 })
 
 test('a click finds the node under it, and the camera box contains them all', () => {
   const scene = buildScene(FIXTURE_ROUTES, [])
   const positions = placeRouting(true, scene, noRoots)
-  assert.deepEqual(hitTest(scene, positions, 3, -3), { type: 'router' })
+  const routerAt = positions.get(ROUTER_NODE)!
+  assert.deepEqual(hitTest(scene, positions, routerAt.x + 3, routerAt.y - 3), { type: 'router' })
   const homelab = positions.get(projectNode('homelab'))!
   assert.deepEqual(hitTest(scene, positions, homelab.x + 5, homelab.y), { type: 'project', name: 'homelab' })
   const ghost = scene.ghosts[0]

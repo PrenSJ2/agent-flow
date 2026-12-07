@@ -1,30 +1,30 @@
-import { ROUTER_NODE, parseRoot, type Scene } from './scene'
+import { ROUTER_NODE, type Scene } from './scene'
 
 /**
  * Where everything in the routing view sits.
  *
- * Concentric, with the router at the origin: project hubs on an inner ring,
- * sessions a route points at that are not running on a middle one, and the
- * running sessions -- the roots of the agent fleets -- on the outer ring they
- * already occupied. A project's hub sits on the spoke towards its own
- * sessions, so the path router -> project -> session reads outward along one
- * direction and a cluster is a wedge.
+ * A tree read from the top: the router, a row of project hubs under it, and
+ * under those the running sessions -- the roots of the agent fleets -- in a
+ * wide grid. A prompt's path router -> project -> session reads downward, and
+ * a project's hub sits above its own sessions.
+ *
+ * It was concentric first, with the router in the middle of a ring of
+ * sessions. A ring is as tall as it is wide and the view it has to fit is
+ * short and wide, so fitting it zoomed out until no name could be read: three
+ * sessions drew at under half size. A tree three levels deep is wide and
+ * shallow, which is the shape of the window.
  *
  * It is computed, not simulated. The canvas does build a d3 force simulation,
  * and the first version of this added the router and hubs to it as nodes; they
  * never moved. The simulation is only ever advanced with `tick()`, which
  * computes positions but does not dispatch the `tick` event its results are
  * copied out on, so nothing it calculates reaches the screen and agents sit
- * exactly where their spawn code put them. A layout that depended on it would
- * be depending on a no-op. Rings are also the honest match for what is there:
- * the session roots are laid out on a ring, deterministically, and this
- * extends the same idea inward.
+ * exactly where their spawn code put them.
  *
- * Two functions do the work. `ringPositions` places the session roots when a
- * root appears (it replaces the even ring with one grouped by project).
- * `placeRouting` runs every frame and derives the hubs and stand-ins from
- * wherever the roots are at that moment, so a session that has been dragged
- * takes its hub's spoke with it.
+ * Two functions do the work. `gridPositions` places the session roots when a
+ * root appears. `placeRouting` runs every frame and derives the router, hubs
+ * and stand-ins from wherever the roots are at that moment, so a session that
+ * has been dragged takes its hub with it.
  */
 
 export interface Point { x: number; y: number }
@@ -36,105 +36,47 @@ export const ROUTING_GEOMETRY = {
   routerRadius: 34,
   projectRadius: 22,
   ghostRadius: 16,
-  /** Radius of the ring the project hubs sit on. */
-  hubRing: 225,
-  /** Radius of the ring for sessions that are not on the canvas. */
-  ghostRing: 375,
-  /**
-   * The least the session ring may be. About twice the hub ring, so a hub is
-   * half-way out, with room on either side for its label and the session's.
-   */
-  minSessionRing: 460,
-  /** Angle between two stand-ins of one project, on the ghost ring. */
-  ghostStep: 0.36,
-  /** The least angle a stand-in keeps from the spoke to a running session. */
-  ghostClearance: 0.3,
-  /** Screen pixels the prompt box covers at the bottom of the canvas. */
-  promptBoxReserve: 210,
-  /** Empty space left between two projects' clusters, in session widths. */
-  clusterGap: 0.75,
+  /** Distance between levels: router to hubs, hubs to the top row of sessions. */
+  levelGap: 190,
+  /** The least two hubs are apart, which is the room one hub's label needs. */
+  hubSpacing: 240,
+  /** How far under its hub a session that is not on the canvas sits. */
+  ghostDrop: 96,
+  /** Distance between two stand-ins of one project. */
+  ghostStep: 104,
+  /** Screen pixels the timeline bar covers at the bottom of the canvas. */
+  bottomReserve: 96,
+  /** Screen pixels the routes panel covers on the right when it is open. */
+  panelReserve: 404,
   /** Slack around a node's radius when testing a click against it. */
   hitSlop: 8,
   /** Room left around a node for its label when fitting the camera. */
   fitPadding: 34,
 } as const
 
-const TAU = Math.PI * 2
-
 /**
- * Positions for the session roots, in the order given.
+ * Positions for the session roots, in the order given: a wide grid centred
+ * on the origin.
  *
- * `ids` must already be sorted so one project's sessions are adjacent (see
- * `compareRootsByProject`). Each project then gets a share of the circle in
- * proportion to its sessions, its sessions sit `spacing` apart in the middle
- * of that share, and what is left over becomes the gap between clusters --
- * which is what makes them read as clusters and not as one evenly dotted ring.
- *
- * When no id carries a session tag there are no projects to group by, and the
- * result is exactly the even ring this replaced: n points `spacing` apart.
- * That is every canvas except ALL.
+ * Rows are chosen for a roughly 16:9 view, so up to four sessions are one
+ * row and eight are two. `ids` should already be sorted so one project's
+ * sessions are adjacent (see `compareRootsByProject`); then they are also
+ * next to each other under their hub. A short last row is centred under the
+ * ones above.
  */
-export function ringPositions(ids: string[], spacing: number): Point[] {
-  const n = ids.length
-  const projects = ids.map(id => parseRoot(id)?.repo ?? null)
-  if (n === 0) return []
-
-  if (projects.every(project => project === null)) {
-    const radius = n < 2 ? spacing : spacing / (2 * Math.sin(Math.PI / n))
-    return ids.map((_, i) => {
-      const angle = (i / n) * TAU
-      return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }
-    })
-  }
-
-  // Runs of the same project. An untagged root among tagged ones is a cluster
-  // of its own, under no name.
-  const clusters: { size: number }[] = []
-  projects.forEach((project, i) => {
-    if (i > 0 && project === projects[i - 1]) clusters[clusters.length - 1].size++
-    else clusters.push({ size: 1 })
-  })
-
-  const G = ROUTING_GEOMETRY
-  const total = n + clusters.length * G.clusterGap
-  // Wide enough that neighbours are `spacing` apart along the arc, and never
-  // tighter than the hub ring needs.
-  const radius = Math.max(G.minSessionRing, (total * spacing) / TAU)
-  const step = spacing / radius
-
+export function gridPositions(count: number, spacing: number): Point[] {
+  if (count <= 0) return []
+  const rows = Math.max(1, Math.round(Math.sqrt(count / 1.8)))
+  const cols = Math.ceil(count / rows)
   const out: Point[] = []
-  // The first cluster is centred on angle zero, which is where a lone session
-  // root already spawns: a second session arriving then spreads the cluster
-  // about the first one's spoke instead of swinging it round the router.
-  let cursor = -(TAU * (clusters[0].size + G.clusterGap)) / total / 2
-  for (const cluster of clusters) {
-    const share = (TAU * (cluster.size + G.clusterGap)) / total
-    const centre = cursor + share / 2
-    for (let i = 0; i < cluster.size; i++) {
-      const angle = centre + (i - (cluster.size - 1) / 2) * step
-      out.push({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius })
-    }
-    cursor += share
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / cols)
+    const inRow = row === rows - 1 ? count - row * cols : cols
+    const col = i - row * cols
+    out.push({ x: (col - (inRow - 1) / 2) * spacing, y: (row - (rows - 1) / 2) * spacing })
   }
   return out
 }
-
-/** The angle in the middle of the widest gap between the angles given. */
-function widestGap(taken: number[]): number {
-  if (taken.length === 0) return -Math.PI / 2
-  const sorted = [...taken].sort((a, b) => a - b)
-  let bestGap = -1
-  let bestMid = 0
-  for (let i = 0; i < sorted.length; i++) {
-    const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + TAU
-    const gap = next - sorted[i]
-    if (gap > bestGap) { bestGap = gap; bestMid = sorted[i] + gap / 2 }
-  }
-  return bestMid
-}
-
-const onRing = (angle: number, radius: number): Point =>
-  ({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius })
 
 /**
  * The router, every hub and every stand-in, placed for this frame.
@@ -150,65 +92,65 @@ export function placeRouting(
   const positions: Positions = new Map()
   if (!active) return positions
   const G = ROUTING_GEOMETRY
-  positions.set(ROUTER_NODE, { x: 0, y: 0 })
 
-  // A hub with sessions on the canvas points at them. The direction is the
-  // mean of the unit vectors towards each one, not the mean of the angles:
-  // two sessions either side of the +/-180 degree seam average to "left" this
-  // way and to "right" the other.
-  const angleOf = new Map<string, number>()
-  const unplaced: Scene['projects'] = []
+  // A hub with sessions on the canvas sits above the middle of them.
+  const wanted: { node: string; x: number }[] = []
+  const unplaced: string[] = []
+  let top = Infinity
   for (const project of scene.projects) {
-    let sx = 0, sy = 0, first: number | null = null
+    let sum = 0, n = 0
     for (const id of project.roots) {
       const at = rootAt(id)
       if (!at) continue
-      const angle = Math.atan2(at.y, at.x)
-      if (first === null) first = angle
-      sx += Math.cos(angle)
-      sy += Math.sin(angle)
+      sum += at.x
+      n++
+      top = Math.min(top, at.y)
     }
-    if (first === null) { unplaced.push(project); continue }
-    // Sessions dragged to opposite sides of the router cancel out; then the
-    // first one's direction is as good as any and at least does not jitter.
-    angleOf.set(project.node, Math.hypot(sx, sy) > 0.2 ? Math.atan2(sy, sx) : first)
+    if (n === 0) unplaced.push(project.node)
+    else wanted.push({ node: project.node, x: sum / n })
   }
-  // A project nothing is running in has no direction of its own and takes the
-  // widest gap left, one at a time, so two of them do not pick the same gap.
-  for (const project of unplaced) {
-    angleOf.set(project.node, widestGap([...angleOf.values()]))
-  }
-  for (const [node, angle] of angleOf) positions.set(node, onRing(angle, G.hubRing))
+  const sessionsOnCanvas = top !== Infinity
+  // With nothing running the router is the origin and the tree hangs from it.
+  const hubY = sessionsOnCanvas ? top - G.levelGap : G.levelGap
+  const routerY = hubY - G.levelGap
 
-  // Stand-ins fan out either side of their hub's spoke, alternating: on it,
-  // one step clockwise, one step anticlockwise, two steps, and so on. A slot
-  // is skipped when it is too close to the direction of one of the project's
-  // running sessions, because the line from the hub to that session passes
-  // straight through it and the stand-in would be drawn on top of a route.
-  const used = new Map<string, number[]>()
+  // Left to right, and no closer than a label is wide: two projects whose
+  // sessions were dragged on top of each other still get two readable hubs.
+  wanted.sort((a, b) => a.x - b.x || a.node.localeCompare(b.node))
+  for (let i = 1; i < wanted.length; i++) {
+    wanted[i].x = Math.max(wanted[i].x, wanted[i - 1].x + G.hubSpacing)
+  }
+  // A project nothing is running in has no sessions to sit above. They go on
+  // the ends of the row, alternating, so the row stays centred on the rest.
+  if (wanted.length === 0) {
+    unplaced.forEach((node, i) => {
+      wanted.push({ node, x: (i - (unplaced.length - 1) / 2) * G.hubSpacing })
+    })
+  } else {
+    unplaced.forEach((node, i) => {
+      if (i % 2 === 0) wanted.push({ node, x: wanted[wanted.length - 1].x + G.hubSpacing })
+      else wanted.unshift({ node, x: wanted[0].x - G.hubSpacing })
+    })
+  }
+  for (const hub of wanted) positions.set(hub.node, { x: hub.x, y: hubY })
+
+  const routerX = wanted.length ? (wanted[0].x + wanted[wanted.length - 1].x) / 2 : 0
+  positions.set(ROUTER_NODE, { x: routerX, y: sessionsOnCanvas || wanted.length ? routerY : 0 })
+
+  // Stand-ins hang in a short row under their hub: one step right, one left,
+  // two right, and so on. The slot directly underneath is left free when the
+  // project has sessions on the canvas, because the lines down to them start
+  // there and a stand-in would be drawn on top of a route.
+  const used = new Map<string, number>()
   for (const ghost of scene.ghosts) {
     const hub = scene.projects.find(project => project.name === ghost.project)
-    const angle = hub ? angleOf.get(hub.node) : undefined
-    if (!hub || angle === undefined) continue
-    let taken = used.get(hub.node)
-    if (!taken) {
-      taken = []
-      for (const id of hub.roots) {
-        const at = rootAt(id)
-        if (!at) continue
-        // Relative to the spoke, folded into -PI..PI.
-        const offset = Math.atan2(Math.sin(Math.atan2(at.y, at.x) - angle), Math.cos(Math.atan2(at.y, at.x) - angle))
-        taken.push(offset)
-      }
-      used.set(hub.node, taken)
-    }
-    let offset = 0
-    for (let slot = 0; slot < 64; slot++) {
-      offset = Math.ceil(slot / 2) * G.ghostStep * (slot % 2 === 1 ? 1 : -1)
-      if (taken.every(other => Math.abs(other - offset) >= G.ghostClearance)) break
-    }
-    taken.push(offset)
-    positions.set(ghost.node, onRing(angle + offset, G.ghostRing))
+    const at = hub ? positions.get(hub.node) : undefined
+    if (!hub || !at) continue
+    const hasRoots = hub.roots.some(id => rootAt(id) !== null)
+    const slot = (used.get(hub.node) ?? 0) + (hasRoots ? 1 : 0)
+    used.set(hub.node, (used.get(hub.node) ?? 0) + 1)
+    const offset = Math.ceil(slot / 2) * (slot % 2 === 1 ? 1 : -1)
+    positions.set(ghost.node, { x: at.x + offset * G.ghostStep, y: at.y + G.ghostDrop })
   }
   return positions
 }

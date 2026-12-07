@@ -87,7 +87,7 @@ export function RoutePanel({ routing }: { routing: RoutingSnapshot }) {
           {listed.length === 0 && !help && (
             <div className={`${TYPE.small} font-mono ${LEADING}`} style={{ color: COLORS.textMuted }}>
               {scope.type === 'router'
-                ? 'No prompts have been routed yet. Send one from the box below.'
+                ? 'No prompts have been routed yet. Send one from the bar at the bottom.'
                 : 'No prompt has been routed to this project. Its sessions were started some other way.'}
             </div>
           )}

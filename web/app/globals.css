@@ -202,3 +202,12 @@
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+/* The prompt bar's field has no outline of its own; the bar around it takes
+   the focus ring, so a keyboard user can still see where they are. */
+.tare-composer:focus-within {
+  outline: 2px solid #66ccff;
+  outline-offset: 1px;
+}
+.tare-composer textarea::placeholder {
+  color: #6ba0b8;
+}

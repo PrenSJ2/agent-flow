@@ -5,6 +5,9 @@ import { vscodeBridge, type ConnectionStatus, type AgentEvent, type SessionInfo 
 import { SimulationEvent } from '@/lib/agent-types'
 import { ALL_SESSIONS, namespaceEvent, sessionTag } from '@/lib/session-namespace'
 
+/** False in the scripted demo, which has one canvas and no router. */
+const OVERVIEW_IS_HOME = process.env.NEXT_PUBLIC_DEMO === '0'
+
 /** Where the follow preference is remembered between reloads. */
 const FOLLOW_KEY = 'tare.followSessions'
 
@@ -221,6 +224,11 @@ export function useVSCodeBridge(): BridgeHookResult {
       if (type === 'list') {
         const sessionList = data as SessionInfo[]
         setSessions(sessionList)
+        // The ref as well, now: choosing the overview below replays every
+        // session's events in a layout effect, which runs before the effect
+        // that copies `sessions` into the ref, and the replay names each
+        // agent after its session's project from this list.
+        sessionsRef.current = sessionList
         // Auto-select: prefer active sessions, then most recently active.
         // Only set selection — useLayoutEffect handles flushing events.
         if (!selectedSessionIdRef.current && sessionList.length > 0) {
@@ -230,7 +238,10 @@ export function useVSCodeBridge(): BridgeHookResult {
             if (aActive !== bActive) return bActive - aActive
             return b.lastActivityTime - a.lastActivityTime
           })
-          const autoId = sorted[0].id
+          // Where the page talks to a live relay the overview is home: every
+          // live session and the router. Chosen here, once the sessions are
+          // known, because their names on the shared canvas come from this list.
+          const autoId = OVERVIEW_IS_HOME ? ALL_SESSIONS : sorted[0].id
           sessionSwitchPendingRef.current = true
           pendingEventsRef.current.length = 0
           selectedSessionIdRef.current = autoId

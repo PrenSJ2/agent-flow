@@ -1,12 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { AgentVisualizer } from '../agent-visualizer'
 import { COLORS } from '@/lib/colors'
 import { SkillsPage } from './skills-page'
 import { MemoryPage } from './memory-page'
+import { SessionsPage } from './sessions-page'
+import { Composer } from './composer'
+import { useRoutesPolling } from '@/hooks/use-routing'
 
-type View = 'agents' | 'skills' | 'memory'
+type View = 'agents' | 'sessions' | 'skills' | 'memory'
 
 /**
  * Top-level view switch.
@@ -18,6 +21,10 @@ type View = 'agents' | 'skills' | 'memory'
  * running. Docking them next to session-scoped panels implied a relationship
  * that does not exist.
  *
+ * The prompt bar is under all of them. Asking for something is not part of
+ * one view, and it is the reason the page exists: everything else here is
+ * for seeing what happened to what was asked.
+ *
  * The agent view stays MOUNTED when another view is shown, only hidden. It
  * holds a live event stream and a running simulation; unmounting it would drop
  * the connection and lose in-flight state every time someone glanced at the
@@ -25,6 +32,10 @@ type View = 'agents' | 'skills' | 'memory'
  */
 export function TareShell() {
   const [view, setView] = useState<View>('agents')
+  const showCanvas = useCallback(() => setView('agents'), [])
+  // Routes are kept current whatever tab is showing: the prompt bar can send
+  // from any of them, and the canvas should already know when it is returned to.
+  useRoutesPolling(true)
 
   const tab = (id: View, label: string) => (
     <button
@@ -52,6 +63,7 @@ export function TareShell() {
           tare
         </span>
         {tab('agents', 'AGENTS')}
+        {tab('sessions', 'SESSIONS')}
         {tab('skills', 'SKILLS')}
         {tab('memory', 'MEMORY')}
       </div>
@@ -60,9 +72,12 @@ export function TareShell() {
         <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
           <AgentVisualizer />
         </div>
+        {view === 'sessions' && <SessionsPage />}
         {view === 'skills' && <SkillsPage />}
         {view === 'memory' && <MemoryPage />}
       </div>
+
+      <Composer onShowCanvas={showCanvas} />
     </div>
   )
 }

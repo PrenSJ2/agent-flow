@@ -25,6 +25,8 @@ import { ALL_SESSIONS } from "@/lib/session-namespace"
 import { MessageFeedPanel } from "./message-feed-panel"
 import { RunningShells } from "./running-shells"
 import { RoutingLayer } from "./routing/routing-layer"
+import { ALL_TAB_ALWAYS } from "./routing/all-tab"
+import { onShowRouting } from "@/lib/tare-bus"
 import { TopBar } from "./top-bar"
 import { useAudioEffects } from "@/hooks/use-audio-effects"
 
@@ -252,6 +254,24 @@ export function AgentVisualizer() {
     ]
   ) : []
 
+  // The overview is home. With nothing selected -- first load, or the last
+  // tab closed -- show every live session and the router, rather than an
+  // empty canvas or whichever single session happened to be newest.
+  // After a moment, not at once: when there are sessions the bridge picks
+  // the overview itself as soon as it knows them, and it has to know them
+  // first to name their agents on the shared canvas.
+  useEffect(() => {
+    if (!ALL_TAB_ALWAYS || bridge.selectedSessionId !== null) return
+    const timer = setTimeout(() => bridge.selectSession(ALL_SESSIONS), 1200)
+    return () => clearTimeout(timer)
+  }, [bridge.selectedSessionId, bridge.selectSession])
+  // The prompt bar asks for the routing view when a prompt has been sent.
+  // Not when it is already showing: selecting holds events back until the
+  // canvas has swapped state, and with nothing to swap they would stay held.
+  useEffect(() => onShowRouting(() => {
+    if (bridge.selectedSessionIdRef.current !== ALL_SESSIONS) bridge.selectSession(ALL_SESSIONS)
+  }), [bridge.selectSession, bridge.selectedSessionIdRef])
+
   const handleCloseSession = useCallback((id: string) => {
     bridge.removeSession(id)
     sessionCacheRef.current.delete(id)
@@ -420,7 +440,7 @@ export function AgentVisualizer() {
           finished the moment they were launched. */}
       <RunningShells />
 
-      {/* The router, its routes and the prompt box. Only on the ALL view. */}
+      {/* The router and its routes. Only on the ALL view. */}
       <RoutingLayer allView={bridge.selectedSessionId === ALL_SESSIONS} />
 
       {/* Top bar: session tabs + info/controls */}

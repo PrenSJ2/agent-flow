@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Reads the local harness console API.
@@ -57,6 +57,52 @@ export interface HarnessShells {
   unavailable: boolean
 }
 
+export interface HarnessSession {
+  pid: number; session_id: string; name: string; cwd: string; project: string
+  status: string; status_age: number; started_age: number
+  tree_mb: number; children: number; shells: number
+  title: string; pinned: boolean; verdict: string; reap: boolean; resume: string
+}
+
+export interface HarnessSessions {
+  unavailable: boolean
+  sessions: HarnessSession[]
+  policy_hours?: number
+  orphans?: { pid: number; mb: number; secs: number; cmd: string }[]
+  reaper?: { installed?: boolean; loaded?: boolean; hours?: number; every_minutes?: number
+             last?: { at: string; reaped: number; freed_mb: number } }
+  recent?: { at: string; name: string | null; title: string | null; tree_mb: number | null
+             reason: string | null; resume: string | null; command: string | null }[]
+}
+
+export interface HarnessPreference {
+  /** name, scope, summary, the terms that bring it back, times attached. */
+  n: string; sc: string; s: string; w: string[]; t: string[]; p: string[]
+  sup: string | null; used: number
+}
+
+/**
+ * A request that changes something: close a session, save a preference.
+ *
+ * Never throws. The API answers `{ok, detail}` and so does this, including
+ * when the API is not there, so a caller has one shape to show.
+ */
+export async function harnessPost(path: string, body: unknown): Promise<{ ok: boolean; detail: string }> {
+  try {
+    const res = await fetch(`${HARNESS_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (res.status === 404) return { ok: false, detail: 'this tare is older than the UI; reinstall it' }
+    if (!res.ok) return { ok: false, detail: `tare answered ${res.status}` }
+    const out = await res.json() as { ok?: boolean; detail?: string }
+    return { ok: out.ok === true, detail: String(out.detail ?? '') }
+  } catch {
+    return { ok: false, detail: 'tare is not running; start it with `tare up`' }
+  }
+}
+
 export interface HarnessData {
   totals: { live_tokens: number; never_invoked_tokens: number; before: number }
   nodes: HarnessNode[]
@@ -66,9 +112,11 @@ export interface HarnessData {
    *  the page -- which is exactly what it did before this was optional. */
   history?: HarnessHistory
   shells?: HarnessShells
+  live_sessions?: HarnessSessions
   memory: {
     /** The knowledge base — what was learned about the systems, as opposed to
      *  `learned`, which is what usage taught the tool about itself. */
+    preferences?: { items: HarnessPreference[]; injections: number }
     findings?: {
       items: { n: string; sc: string; c: string; s: string; sup: string | null
                p: string[]; t: string[] }[]
@@ -86,6 +134,8 @@ export function useHarness(pollMs = 15000) {
   const [data, setData] = useState<HarnessData | null>(null)
   const [reachable, setReachable] = useState<boolean | null>(null)
 
+  const loadRef = useRef<() => void>(() => {})
+
   useEffect(() => {
     let cancelled = false
 
@@ -100,6 +150,7 @@ export function useHarness(pollMs = 15000) {
         if (!cancelled) setReachable(false)
       }
     }
+    loadRef.current = () => { void load() }
 
     load()
     // Polled rather than streamed: the underlying data changes when a scan or
@@ -108,5 +159,8 @@ export function useHarness(pollMs = 15000) {
     return () => { cancelled = true; clearInterval(timer) }
   }, [pollMs])
 
-  return { data, reachable }
+  /** Read again now: after an action, waiting out the poll reads as failure. */
+  const reload = useCallback(() => loadRef.current(), [])
+
+  return { data, reachable, reload }
 }
