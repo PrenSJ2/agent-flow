@@ -8,6 +8,7 @@ import type { RouteTone } from '@/lib/routing/route-path'
 import { ROUTER_NODE, type SceneRoute } from '@/lib/routing/scene'
 import { routingStore } from '@/lib/routing/store'
 import { drawPolygon, truncateText } from './draw-misc'
+import { drawSessionNode } from './draw-agents'
 import { termStore } from '@/lib/term/store'
 
 /**
@@ -236,31 +237,19 @@ export function drawRouting(
     const color = resolveTabColor(ghost.project)
     const selected = selection?.type === 'route'
       && scene.routes.some(r => r.route.id === selection.id && r.sessionNode === ghost.node)
-    // Drawn as the session it is: the same shape and size as the sessions
-    // that are working. Only one that was never started is dashed.
-    ctx.fillStyle = COLORS.cardBgDark
-    ctx.strokeStyle = color + alphaHex(selected ? 1 : ghost.planned ? 0.6 : 0.85)
-    ctx.lineWidth = selected ? 2.5 : ghost.planned ? 1.2 : 2
-    if (ghost.planned) ctx.setLineDash([3, 3])
-    drawPolygon(ctx, at.x, at.y, at.r, 6)
-    ctx.fill()
-    ctx.stroke()
-    ctx.setLineDash([])
-    if (!ghost.planned) {
-      ctx.strokeStyle = color + alphaHex(0.35)
-      ctx.lineWidth = 1
-      drawPolygon(ctx, at.x, at.y, at.r * 0.45, 6)
-      ctx.stroke()
-    }
-    // Named by what was asked, as the working sessions are.
+    // Drawn by the agent painter itself, as the session it is. Only what
+    // an idle session cannot have -- context used -- is missing.
     const asked = scene.routes.find(r => r.sessionNode === ghost.node)?.route.prompt?.trim()
-    label(ctx, asked || ghost.label, at.x, at.y + at.r + 6, COLORS.textPrimary, undefined, 120)
+    const under = drawSessionNode(ctx, at.x, at.y, asked || ghost.label, color, time, {
+      hovered: routingStore.hovered() === ghost.node, selected, planned: ghost.planned,
+    })
+    // An idle session says nothing more, like the working ones. One that is
+    // not running anywhere says so, because a click will start it.
     const inPanel = ghost.sessionId !== null
       && termStore.get().terms.some(t => t.alive && t.session_id === ghost.sessionId)
     const state = ghost.planned ? 'not started'
-      : inPanel ? 'idle'
-      : ghost.sessionId && ghost.path ? 'closed · click to reopen' : 'idle'
-    label(ctx, state, at.x, at.y + at.r + 21, COLORS.textMuted)
+      : !inPanel && ghost.sessionId && ghost.path ? 'closed · click to reopen' : ''
+    if (state) label(ctx, state, at.x, under, COLORS.textMuted)
   }
 
   // ── The router ───────────────────────────────────────────────────────────

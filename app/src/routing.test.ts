@@ -644,3 +644,21 @@ test('agents fan down under their session: below their parent, in their own colu
   assert.deepEqual([pinned.x, pinned.y], [5000, 900])
   assert.deepEqual([child.x, child.y], [5000, 900 + FLEET.drop])
 })
+
+test('the autonomy answer is read defensively, and a session that will not follow is named', async () => {
+  const { asAutonomy, autonomyNotes } = await import('../../web/lib/autonomy')
+  assert.equal(asAutonomy(null), null)
+  const state = asAutonomy({
+    available: true, level: 'high', detail: '',
+    sessions: [
+      { title: 'vive', session_id: 's1', level: 'high', note: 'not armed -- `high` refuses: on main' },
+      { title: 'tare', session_id: 's2', level: 'high', note: '' },
+      'junk',
+    ],
+  })!
+  assert.equal(state.level, 'high')
+  assert.equal(state.sessions.length, 2)
+  assert.deepEqual(autonomyNotes(state), ['vive: not armed -- `high` refuses: on main'])
+  // A level this UI does not know is shown as off, never as armed.
+  assert.equal(asAutonomy({ available: true, level: 'reckless' })!.level, 'normal')
+})

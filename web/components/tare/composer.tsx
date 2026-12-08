@@ -9,6 +9,7 @@ import { chooseDirectory, openTerm, uploadFile, type TermPlace } from '@/lib/ter
 import { describeRoute } from '@/lib/routing/route-path'
 import { routingStore } from '@/lib/routing/store'
 import { showRouting } from '@/lib/tare-bus'
+import { AUTONOMY, autonomyNotes, loadAutonomy, setAutonomy, type AutonomyLevel, type AutonomyState } from '@/lib/autonomy'
 import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
 
 /**
@@ -25,6 +26,10 @@ import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
  * Files and images can be pasted, dropped or attached, as in Claude Code.
  * A browser hands over a file's contents and never its path, so each one is
  * saved by the API and its path goes at the end of the message.
+ *
+ * "autonomy" is how far the sessions carry on without you: one dial for
+ * every Claude Code tab, coloured by where it is set so it cannot be left up
+ * unnoticed. tare holds it, so it is the same in every window.
  *
  * "route only" is the opt-out: it shows where a prompt would go and starts
  * nothing. The choice is remembered.
@@ -51,6 +56,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   /** Files pasted, dropped or attached, saved and waiting to be sent. */
   const [files, setFiles] = useState<{ name: string; path: string }[]>([])
   const [adding, setAdding] = useState(0)
+  const [autonomy, setAutonomyState] = useState<AutonomyState | null>(null)
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -72,6 +78,23 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const setLaunch = useCallback((next: boolean) => {
     setLaunchState(next)
     try { window.localStorage.setItem(LAUNCH_KEY, next ? 'on' : 'off') } catch { /* private mode */ }
+  }, [])
+
+  // The dial lives in tare, not in this page: another window may turn it.
+  useEffect(() => {
+    let live = true
+    const read = () => void loadAutonomy().then(state => { if (live && state) setAutonomyState(state) })
+    read()
+    const timer = window.setInterval(read, 8000)
+    return () => { live = false; window.clearInterval(timer) }
+  }, [])
+
+  const turnAutonomy = useCallback(async (level: AutonomyLevel) => {
+    const out = await setAutonomy(level)
+    if (out.state) setAutonomyState(out.state)
+    // Said here when it did not take, or when a session will not follow it.
+    const notes = out.state ? autonomyNotes(out.state) : []
+    setNote(!out.ok ? out.detail || 'The autonomy level could not be changed.' : notes.join(' · '))
   }, [])
 
   const refreshProjects = useCallback(() => {
@@ -177,6 +200,11 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const submit = () => send(text, target)
   const idle = sending || adding > 0 || (!text && !target && files.length === 0)
   const accent = launch ? COLORS.holoBase : COLORS.textMuted
+  const dial = AUTONOMY[autonomy?.level ?? 'normal']
+  const armed = autonomy !== null && autonomy.level !== 'normal'
+  const dialTitle = !autonomy ? 'Autonomy needs a newer tare: update it and run `tare up` again.'
+    : !autonomy.available ? autonomy.detail
+    : [`Autonomy ${dial.label}, for every Claude Code tab. ${dial.means}`, ...autonomyNotes(autonomy)].join('\n')
   const folderName = folder.replace(/\/+$/, '').split('/').pop() || folder
 
   return (
@@ -238,7 +266,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
 
         <div
           className="tare-composer flex items-end gap-2 rounded-md px-2 py-1.5"
-          style={{ background: COLORS.holoBg05, border: `1px solid ${COLORS.holoBorder12}` }}
+          style={{ background: COLORS.holoBg05, border: `1px solid ${armed ? dial.color : COLORS.holoBorder12}` }}
         >
           <select
             value={target}
@@ -320,6 +348,22 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
           >
             attach
           </button>
+          <select
+            value={autonomy?.level ?? 'normal'}
+            onChange={e => void turnAutonomy(e.target.value as AutonomyLevel)}
+            disabled={!autonomy?.available}
+            aria-label="Autonomy"
+            title={dialTitle}
+            className={`${TYPE.small} px-1.5 py-1 rounded flex-shrink-0`}
+            style={{
+              background: dial.tint, color: dial.color, border: `1px solid ${armed ? dial.color : COLORS.holoBg10}`,
+              cursor: autonomy?.available ? 'pointer' : 'not-allowed', fontWeight: armed ? 600 : 400,
+            }}
+          >
+            <option value="normal">autonomy: off</option>
+            <option value="medium">autonomy: medium</option>
+            <option value="high">autonomy: high</option>
+          </select>
           <button
             type="button"
             onClick={() => setLaunch(!launch)}

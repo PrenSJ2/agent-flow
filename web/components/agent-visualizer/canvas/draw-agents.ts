@@ -351,6 +351,45 @@ function drawStatsOverlay(ctx: CanvasRenderingContext2D, agent: Agent, r: number
   ctx.fillText(`${agent.toolCalls} tools \u00B7 ${agent.timeAlive.toFixed(1)}s`, agent.x, sy + STATS_OVERLAY.textPaddingY)
 }
 
+/**
+ * A session with no agent on the canvas -- idle, closed, or not started yet --
+ * drawn by the same steps as one that has, so the two cannot drift apart.
+ * It has no context to show, so the ring and the token bar are left out.
+ * Returns the y under its label, for a line of state when there is one.
+ */
+export function drawSessionNode(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number,
+  label: string,
+  color: string,
+  time: number,
+  opts: { hovered: boolean; selected: boolean; planned: boolean },
+): number {
+  const breathe = Math.sin(time * ANIM.breathe.idleSpeed) * ANIM.breathe.idleAmp + 1
+  const r = NODE.radiusMain * breathe
+  const agent = { x, y, state: 'idle', isMain: true, depth: 0, runtime: 'claude' } as Agent
+  ctx.save()
+  if (opts.planned) ctx.globalAlpha = 0.6
+  drawDepthShadow(ctx, agent, r)
+  drawAgentGlow(ctx, agent, r, color, opts.hovered, opts.selected, false)
+  drawScanline(ctx, agent, r, color, opts.hovered, false, time)
+  // Only a session that was never started is dashed.
+  if (opts.planned) ctx.setLineDash([3, 3])
+  drawPolygon(ctx, x, y, r, sidesForDepth(0))
+  ctx.strokeStyle = color
+  ctx.lineWidth = opts.selected || opts.hovered ? 2.5 : 2
+  ctx.stroke()
+  ctx.setLineDash([])
+  drawCenterIcon(ctx, agent, r, color, false)
+  ctx.fillStyle = opts.hovered ? COLORS.textPrimary : COLORS.textDim
+  ctx.font = '10px monospace'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'top'
+  ctx.fillText(truncateText(ctx, label, r * AGENT_DRAW.labelWidthMultiplier), x, y + r + AGENT_DRAW.labelYOffset)
+  ctx.restore()
+  return y + r + AGENT_DRAW.labelYOffset + 14
+}
+
 export function drawAgents(
   ctx: CanvasRenderingContext2D,
   agents: Map<string, Agent>,

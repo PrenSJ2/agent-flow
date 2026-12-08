@@ -100,6 +100,9 @@ export function useCanvasInteraction({
       lastHoveredIdRef.current = hoveredId
       drawPropsRef.current.onAgentHover(hoveredId)
     }
+    // A session without an agent lights up under the pointer like one with.
+    if (hoveredId) routingStore.hover(NaN, NaN)
+    else routingStore.hover(pos.x, pos.y)
     const dragging = isDraggingRef.current
     const dragTarget = dragTargetRef.current
     if (dragging && dragTarget) {

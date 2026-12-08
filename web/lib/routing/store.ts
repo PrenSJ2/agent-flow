@@ -53,6 +53,8 @@ function commit(next: Partial<RoutingSnapshot>): void {
   for (const listener of listeners) listener()
 }
 
+let hoveredGhost: string | null = null
+
 export const routingStore = {
   get: (): RoutingSnapshot => snapshot,
 
@@ -129,6 +131,14 @@ export const routingStore = {
     positions = placeRouting(true, snapshot.scene, id => agents.get(id) ?? null)
     return positions
   },
+
+  /** The pointer moved: which stand-in session it is over, if any. Not
+   *  state anyone subscribes to -- the canvas reads it as it paints. */
+  hover(x: number, y: number): void {
+    const hit = snapshot.active ? hitTest(snapshot.scene, positions, x, y) : null
+    hoveredGhost = hit?.type === 'ghost' ? hit.node : null
+  },
+  hovered: () => hoveredGhost,
 
   /**
    * A click on the canvas, in canvas coordinates. Returns true when a routing
