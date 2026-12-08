@@ -34,7 +34,7 @@ export const AUTONOMY: Record<AutonomyLevel, { label: string; color: string; tin
     label: 'high', color: '#ff6b5e', tint: 'rgba(255, 107, 94, 0.14)',
     means: 'At its next stop each session is handed to a detached supervisor that keeps it going '
       + 'round by round, even with tare closed, and merges finished, tested work locally. '
-      + 'It never pushes or publishes. Refused on main and other protected branches.',
+      + 'It never pushes or publishes. Refused on main and other protected branches; a folder of worktrees is fine.',
   },
 }
 
