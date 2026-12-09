@@ -218,18 +218,16 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
         )}
 
         {waiting.length > 0 && (
-          <div role="status" className={`${TYPE.small} flex flex-col gap-0.5 px-1`}>
+          <div role="status" className={`${TYPE.small} flex items-center gap-2 px-1 truncate`} style={{ color: COLORS.textMuted }}>
+            <span style={{ color: WAITING_COLOR }}>● waiting on you</span>
             {waiting.map(s => (
               <button
                 key={s.session_id}
                 onClick={() => { if (s.term_id) termStore.activate(s.term_id) }}
                 title={s.why ? `${s.why}\n\nOpen this tab.` : 'It stopped and the next move is yours. Open this tab.'}
-                className="text-left truncate"
-                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: COLORS.textMuted }}
+                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: COLORS.textPrimary }}
               >
-                <span style={{ color: WAITING_COLOR }}>● waiting on you</span>
-                {' · '}<span style={{ color: COLORS.textPrimary }}>{s.title}</span>
-                {s.why ? ` · ${s.why}` : ''}
+                {s.title}
               </button>
             ))}
           </div>

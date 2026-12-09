@@ -102,12 +102,12 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
                 >
                   <span
                     className={working ? 'tare-working' : undefined}
-                    style={{ color: !term.alive ? COLORS.textFaintest : working ? COLORS.tool_calling : COLORS.complete }}
+                    style={{ color: !term.alive ? COLORS.textFaintest : working ? COLORS.tool_calling : said ? said.color : COLORS.complete }}
                   >● </span>
                   {term.title}{term.alive ? '' : ' (ended)'}
                   {working && <span className="sr-only"> (working)</span>}
                   {said
-                    ? <span style={{ color: said.color }}> · {said.text}</span>
+                    ? <span className="sr-only"> ({said.text})</span>
                     : ready && <span style={{ color: COLORS.complete }}> · ready</span>}
                 </button>
                 <button
@@ -138,26 +138,6 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
           hide
         </button>
       </div>
-
-      {(() => {
-        // Why the tab in front stopped, when the supervisor said: otherwise
-        // it is in the session's own scrollback, above whatever came after.
-        const turn = active ? turnOf(active) : null
-        const said = turn ? turnLabel(turn) : null
-        if (!turn || !said || (!turn.why && turn.state !== 'working')) return null
-        return (
-          <div
-            role="status"
-            className={`${TYPE.small} px-3 py-1 flex-shrink-0`}
-            style={{ borderBottom: `1px solid ${COLORS.holoBg10}`, color: COLORS.textMuted }}
-          >
-            <span style={{ color: said.color }}>● {said.text}</span>
-            {turn.state === 'working'
-              ? ' · the supervisor asked for this turn, not you. Type to take it back.'
-              : ` · ${turn.why}`}
-          </div>
-        )
-      })()}
 
       <div className="flex-1 relative" style={{ minHeight: 0 }}>
         {terms.map(term => (
