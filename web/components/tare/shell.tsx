@@ -8,7 +8,8 @@ import { MemoryPage } from './memory-page'
 import { SessionsPage } from './sessions-page'
 import { Composer } from './composer'
 import { TerminalDock } from './terminal-dock'
-import { syncRunning, termStore } from '@/lib/term/store'
+import { syncRunning, tellWorking, termStore } from '@/lib/term/store'
+import { autonomyStore } from '@/lib/autonomy'
 import { useRoutesPolling } from '@/hooks/use-routing'
 
 type View = 'agents' | 'sessions' | 'skills' | 'memory'
@@ -67,6 +68,16 @@ export function TareShell() {
     const looked = () => termStore.looked()
     document.addEventListener('visibilitychange', looked)
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', looked) }
+  }, [])
+  // Whether a session is mid-turn is taken from tare, not from its printing.
+  useEffect(() => {
+    const tell = () => {
+      const sessions = autonomyStore.get()?.sessions ?? []
+      tellWorking(Object.fromEntries(
+        sessions.filter(s => s.term_id && s.state).map(s => [s.term_id as string, s.state === 'working'])))
+    }
+    tell()
+    return autonomyStore.subscribe(tell)
   }, [])
   const docked = terminals.open && terminals.terms.length > 0
   const working = terminals.terms.filter(t => t.alive && terminals.busy[t.id]).length

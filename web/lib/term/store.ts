@@ -22,7 +22,8 @@ export interface TermSnapshot {
   active: string | null
   /** The dock is showing. Off, the terminals keep running out of sight. */
   open: boolean
-  /** Sessions printing steadily right now: Claude is working in them. */
+  /** Sessions Claude is working in right now: what tare says of the session
+   *  where it knows, and steady printing where it does not. */
   busy: Record<string, boolean>
   /** Sessions that stopped working while you were looking elsewhere. */
   unseen: Record<string, boolean>
@@ -127,6 +128,8 @@ function tick(): void {
   for (const [id, pulse] of pulses) {
     const working = isWorking(pulse, now)
     if (now - pulse.last <= QUIET_MS) live = true
+    // tare has said whether this one is mid-turn; printing is not asked.
+    if (told.has(id)) continue
     if (working === !!busy[id]) continue
     if (working) busy = { ...busy, [id]: true }
     else {
@@ -136,6 +139,41 @@ function tick(): void {
   }
   if (busy !== snapshot.busy || unseen !== snapshot.unseen) commit({ busy, unseen })
   if (!live && ticker) { clearInterval(ticker); ticker = null }
+}
+
+/** Terminals tare has an account of: true while the session is mid-turn. */
+const told = new Map<string, boolean>()
+
+/**
+ * What tare says of each session's turn, which is the session's own record
+ * and so beats the guess from printing: an idle Claude Code session redraws
+ * its screen and would read as working for ever.
+ */
+export function afterTold(
+  was: { busy: Record<string, boolean>; unseen: Record<string, boolean> },
+  working: Record<string, boolean>,
+  watched: (id: string) => boolean,
+): { busy: Record<string, boolean>; unseen: Record<string, boolean> } {
+  let { busy, unseen } = was
+  for (const [id, now] of Object.entries(working)) {
+    if (now === !!busy[id]) continue
+    if (now) busy = { ...busy, [id]: true }
+    else {
+      busy = without(busy, id)
+      if (!watched(id)) unseen = { ...unseen, [id]: true }
+    }
+  }
+  return { busy, unseen }
+}
+
+export function tellWorking(working: Record<string, boolean>): void {
+  for (const id of [...told.keys()]) if (!(id in working)) told.delete(id)
+  const first = Object.keys(working).filter(id => !told.has(id))
+  for (const [id, now] of Object.entries(working)) told.set(id, now)
+  // First word on a terminal is not a stop worth announcing.
+  const quiet = (id: string) => first.includes(id) || watching(id)
+  const next = afterTold(snapshot, working, quiet)
+  if (next.busy !== snapshot.busy || next.unseen !== snapshot.unseen) commit(next)
 }
 
 /** A terminal printed something. */

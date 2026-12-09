@@ -681,3 +681,13 @@ test('whose turn it is: waiting sessions are listed, reasons first, and counted 
   assert.equal(turnLabel(state.sessions[3]), null)
   assert.equal(state.sessions[4].state, '')
 })
+
+test('a tab is working when tare says so, whatever it prints', async () => {
+  const { afterTold } = await import('../../web/lib/term/store')
+  // An idle session that redraws had been read as working: tare says not.
+  const idle = afterTold({ busy: { a: true }, unseen: {} }, { a: false }, () => false)
+  assert.deepEqual(idle, { busy: {}, unseen: { a: true } })
+  // Stopping in the tab you are looking at is not announced.
+  assert.deepEqual(afterTold({ busy: { a: true }, unseen: {} }, { a: false }, () => true).unseen, {})
+  assert.deepEqual(afterTold({ busy: {}, unseen: {} }, { a: true }, () => false).busy, { a: true })
+})
