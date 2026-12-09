@@ -143,7 +143,16 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
         return
       }
       setSending(true)
-      await open({ project: named, prompt: full })
+      await open({ station: 'project', project: named, prompt: full })
+    } else if (launch) {
+      // Every node is a Claude Code session. A prompt goes to the router's,
+      // which answers it or hands it to a project; one you addressed to a
+      // project yourself goes straight to that project's orchestrator.
+      setSending(true)
+      await open(named
+        ? { station: 'project', project: named, prompt: full }
+        : { station: 'router', prompt: full })
+      routingStore.select(null)
     } else {
       setSending(true)
       const request: PromptRequest = { prompt: text, target: named, launch: false }

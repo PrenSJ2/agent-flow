@@ -222,6 +222,10 @@ export type TermPlace =
   | { route: string; prompt?: string }
   | { project: string; prompt?: string }
   | { path: string; prompt?: string; resume?: string }
+  /** tare's own sessions: the router, or a project's orchestrator. Each is
+   *  one conversation, opened if it is not and told the prompt if it is. */
+  | { station: 'router'; prompt?: string }
+  | { station: 'project'; project: string; prompt?: string }
 
 /** Start Claude Code and show it. Answers with why not, when it cannot. */
 export async function openTerm(place: TermPlace): Promise<{ ok: boolean; detail: string }> {

@@ -1,5 +1,5 @@
 import type { RoutesStatus } from './api'
-import { reopenSession, showProject } from '../term/store'
+import { openTerm, reopenSession } from '../term/store'
 import { hitTest, placeRouting, routingBounds, type Positions } from './layout'
 import { buildScene, parseRoot, EMPTY_SCENE, type CanvasRoot, type Scene } from './scene'
 import type { RouteRecord } from './types'
@@ -149,19 +149,18 @@ export const routingStore = {
     if (!snapshot.active) return false
     const hit = hitTest(snapshot.scene, positions, x, y)
     if (!hit) { routingStore.select(null); return false }
-    if (hit.type === 'router') routingStore.select({ type: 'router' })
-    else if (hit.type === 'project') {
-      // A project's orchestrator stands for its Claude Code: the tab open
-      // there, or failing that its last conversation brought back. With
-      // neither, the click shows what was routed to the project.
-      const detail = () => routingStore.select({ type: 'project', name: hit.name })
-      if (showProject(hit.name)) routingStore.select(null)
-      else {
-        const last = [...snapshot.scene.ghosts].reverse()
-          .find(g => g.project === hit.name && !g.planned && g.sessionId && g.path)
-        if (last) void reopenSession(last.sessionId!, last.path!).then(opened => { if (!opened.ok) detail() })
-        else detail()
-      }
+    if (hit.type === 'router') {
+      // The router is a Claude Code session: a click opens it, with the
+      // routes it has made beside it.
+      routingStore.select({ type: 'router' })
+      void openTerm({ station: 'router' })
+    } else if (hit.type === 'project') {
+      // So is a project's orchestrator. Without tare to open it, the click
+      // shows what was routed to the project.
+      routingStore.select(null)
+      void openTerm({ station: 'project', project: hit.name }).then(opened => {
+        if (!opened.ok) routingStore.select({ type: 'project', name: hit.name })
+      })
     } else {
       // A session nobody has open stands for the route that points at it.
       const via = snapshot.scene.routes.find(r => r.sessionNode === hit.node)
