@@ -662,3 +662,22 @@ test('the autonomy answer is read defensively, and a session that will not follo
   // A level this UI does not know is shown as off, never as armed.
   assert.equal(asAutonomy({ available: true, level: 'reckless' })!.level, 'normal')
 })
+
+test('whose turn it is: waiting sessions are listed, reasons first, and counted per project', async () => {
+  const { asAutonomy, waitingOnYou, projectTurns, turnLabel } = await import('../../web/lib/autonomy')
+  const state = asAutonomy({
+    available: true, level: 'high', sessions: [
+      { title: 'vive', session_id: 'a', term_id: 't1', level: 'high', state: 'waiting', why: '' },
+      { title: 'reg', session_id: 'b', term_id: 't2', level: 'high', state: 'waiting', why: 'needs your sign-in' },
+      { title: 'reg', session_id: 'c', term_id: 't3', level: 'high', state: 'working', carried: true, round: 3 },
+      { title: 'dough', session_id: 'd', term_id: 't4', level: 'high', state: 'working' },
+      { title: 'old', session_id: 'e', level: 'normal' },
+    ],
+  })!
+  assert.deepEqual(waitingOnYou(state).map(s => s.session_id), ['b', 'a'])
+  assert.deepEqual(projectTurns(state, 'reg'), { text: '1 waiting on you · 1 on autonomy', waiting: true })
+  assert.equal(projectTurns(state, 'dough'), null)
+  assert.equal(turnLabel(state.sessions[2])?.text, 'autonomy · round 3')
+  assert.equal(turnLabel(state.sessions[3]), null)
+  assert.equal(state.sessions[4].state, '')
+})

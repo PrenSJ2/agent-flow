@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
+import { autonomyStore, turnLabel } from '@/lib/autonomy'
 import {
   closeTerm, noteOutput, sendInput, sendResize, streamUrl, termStore, uploadFile, type TermInfo,
 } from '@/lib/term/store'
@@ -24,6 +25,8 @@ import {
  */
 export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWide: () => void }) {
   const { terms, active, busy, unseen } = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
+  const autonomy = useSyncExternalStore(autonomyStore.subscribe, autonomyStore.get, () => null)
+  const turnOf = (id: string) => autonomy?.sessions.find(s => s.term_id === id) ?? null
   const [note, setNote] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -72,7 +75,13 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
             const selected = term.id === active
             const working = term.alive && !!busy[term.id]
             const ready = term.alive && !!unseen[term.id]
-            const state = !term.alive ? 'ended' : working ? 'working' : ready ? 'stopped: finished, or waiting for you' : 'waiting for you'
+            // tare's own account of the turn, when it has one: it knows a
+            // stop the supervisor handed back from one it is carrying on.
+            const turn = term.alive ? turnOf(term.id) : null
+            const said = turn ? turnLabel(turn) : null
+            const state = !term.alive ? 'ended'
+              : said ? `${said.text}${turn?.why ? `: ${turn.why}` : ''}`
+              : working ? 'working' : ready ? 'stopped: finished, or waiting for you' : 'waiting for you'
             return (
               <span
                 key={term.id}
@@ -97,7 +106,9 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
                   >● </span>
                   {term.title}{term.alive ? '' : ' (ended)'}
                   {working && <span className="sr-only"> (working)</span>}
-                  {ready && <span style={{ color: COLORS.complete }}> · ready</span>}
+                  {said
+                    ? <span style={{ color: said.color }}> · {said.text}</span>
+                    : ready && <span style={{ color: COLORS.complete }}> · ready</span>}
                 </button>
                 <button
                   onClick={() => void closeTerm(term.id)}
@@ -127,6 +138,26 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
           hide
         </button>
       </div>
+
+      {(() => {
+        // Why the tab in front stopped, when the supervisor said: otherwise
+        // it is in the session's own scrollback, above whatever came after.
+        const turn = active ? turnOf(active) : null
+        const said = turn ? turnLabel(turn) : null
+        if (!turn || !said || (!turn.why && turn.state !== 'working')) return null
+        return (
+          <div
+            role="status"
+            className={`${TYPE.small} px-3 py-1 flex-shrink-0`}
+            style={{ borderBottom: `1px solid ${COLORS.holoBg10}`, color: COLORS.textMuted }}
+          >
+            <span style={{ color: said.color }}>● {said.text}</span>
+            {turn.state === 'working'
+              ? ' · the supervisor asked for this turn, not you. Type to take it back.'
+              : ` · ${turn.why}`}
+          </div>
+        )
+      })()}
 
       <div className="flex-1 relative" style={{ minHeight: 0 }}>
         {terms.map(term => (

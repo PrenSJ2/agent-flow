@@ -10,6 +10,7 @@ import { routingStore } from '@/lib/routing/store'
 import { drawPolygon, truncateText } from './draw-misc'
 import { drawSessionNode } from './draw-agents'
 import { termStore } from '@/lib/term/store'
+import { WAITING_COLOR, autonomyStore, projectTurns } from '@/lib/autonomy'
 
 /**
  * The routing view, drawn on the ALL canvas underneath the agents.
@@ -227,7 +228,19 @@ export function drawRouting(
       ? 'proposed, not created'
       : `orchestrator · ${sessions} session${sessions === 1 ? '' : 's'}`, hub.x, y, COLORS.textMuted)
     const count = tally(here, 'refused')
-    if (count) label(ctx, count.text, hub.x, y + 14, TONE[count.tone])
+    if (count) { y += 14; label(ctx, count.text, hub.x, y, TONE[count.tone]) }
+    // Whose turn it is in this project's tabs: the orchestrator is where
+    // you look to see whether anything here is stopped on you.
+    const turns = projectTurns(autonomyStore.get(), project.name)
+    if (turns) {
+      label(ctx, turns.text, hub.x, y + 14, turns.waiting ? WAITING_COLOR : COLORS.textMuted)
+      if (turns.waiting) {
+        ctx.strokeStyle = WAITING_COLOR + alphaHex(0.35 + 0.3 * Math.sin(time * 2.4))
+        ctx.lineWidth = 1.5
+        drawPolygon(ctx, hub.x, hub.y, hub.r + 10, 4)
+        ctx.stroke()
+      }
+    }
   }
 
   // ── Sessions a route points at that are not on the canvas ────────────────

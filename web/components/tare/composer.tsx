@@ -1,15 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
 import { submitPrompt } from '@/hooks/use-routing'
 import { loadProjects, type ProjectChoice, type PromptOutcome, type PromptRequest } from '@/lib/routing/api'
-import { chooseDirectory, openTerm, uploadFile, type TermPlace } from '@/lib/term/store'
+import { chooseDirectory, openTerm, termStore, uploadFile, type TermPlace } from '@/lib/term/store'
 import { describeRoute } from '@/lib/routing/route-path'
 import { routingStore } from '@/lib/routing/store'
 import { showRouting } from '@/lib/tare-bus'
-import { AUTONOMY, autonomyNotes, loadAutonomy, setAutonomy, type AutonomyLevel, type AutonomyState } from '@/lib/autonomy'
+import { AUTONOMY, WAITING_COLOR, autonomyNotes, autonomyStore, setAutonomy, waitingOnYou, type AutonomyLevel } from '@/lib/autonomy'
 import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
 
 /**
@@ -56,7 +56,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   /** Files pasted, dropped or attached, saved and waiting to be sent. */
   const [files, setFiles] = useState<{ name: string; path: string }[]>([])
   const [adding, setAdding] = useState(0)
-  const [autonomy, setAutonomyState] = useState<AutonomyState | null>(null)
+  const autonomy = useSyncExternalStore(autonomyStore.subscribe, autonomyStore.get, () => null)
   const inputId = useId()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -80,18 +80,9 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
     try { window.localStorage.setItem(LAUNCH_KEY, next ? 'on' : 'off') } catch { /* private mode */ }
   }, [])
 
-  // The dial lives in tare, not in this page: another window may turn it.
-  useEffect(() => {
-    let live = true
-    const read = () => void loadAutonomy().then(state => { if (live && state) setAutonomyState(state) })
-    read()
-    const timer = window.setInterval(read, 8000)
-    return () => { live = false; window.clearInterval(timer) }
-  }, [])
-
   const turnAutonomy = useCallback(async (level: AutonomyLevel) => {
     const out = await setAutonomy(level)
-    if (out.state) setAutonomyState(out.state)
+    if (out.state) autonomyStore.set(out.state)
     // Said here when it did not take, or when a session will not follow it.
     const notes = out.state ? autonomyNotes(out.state) : []
     setNote(!out.ok ? out.detail || 'The autonomy level could not be changed.' : notes.join(' · '))
@@ -205,6 +196,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const dialTitle = !autonomy ? 'Autonomy needs a newer tare: update it and run `tare up` again.'
     : !autonomy.available ? autonomy.detail
     : [`Autonomy ${dial.label}, for every Claude Code tab. ${dial.means}`, ...autonomyNotes(autonomy)].join('\n')
+  const waiting = waitingOnYou(autonomy)
   const folderName = folder.replace(/\/+$/, '').split('/').pop() || folder
 
   return (
@@ -222,6 +214,24 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
         {note && (
           <div role="status" className={`${TYPE.small} px-1`} style={{ color: COLORS.waiting_permission }}>
             {note}
+          </div>
+        )}
+
+        {waiting.length > 0 && (
+          <div role="status" className={`${TYPE.small} flex flex-col gap-0.5 px-1`}>
+            {waiting.map(s => (
+              <button
+                key={s.session_id}
+                onClick={() => { if (s.term_id) termStore.activate(s.term_id) }}
+                title={s.why ? `${s.why}\n\nOpen this tab.` : 'It stopped and the next move is yours. Open this tab.'}
+                className="text-left truncate"
+                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: COLORS.textMuted }}
+              >
+                <span style={{ color: WAITING_COLOR }}>● waiting on you</span>
+                {' · '}<span style={{ color: COLORS.textPrimary }}>{s.title}</span>
+                {s.why ? ` · ${s.why}` : ''}
+              </button>
+            ))}
           </div>
         )}
 
