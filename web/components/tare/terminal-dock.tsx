@@ -8,8 +8,9 @@ import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
 import { autonomyStore, turnLabel } from '@/lib/autonomy'
 import { dismiss, findUrls, linkStore, openIn, ordered } from '@/lib/term/links'
+import { watchTerm } from '@/lib/term/streams'
 import {
-  closeTerm, noteOutput, sendInput, sendResize, streamUrl, termStore, uploadFile, type TermInfo,
+  closeTerm, noteOutput, sendInput, sendResize, termStore, uploadFile, type TermInfo,
 } from '@/lib/term/store'
 
 /**
@@ -222,13 +223,6 @@ const headerButton: React.CSSProperties = {
   color: COLORS.textDim, cursor: 'pointer', padding: '1px 8px', whiteSpace: 'nowrap', flexShrink: 0,
 }
 
-function bytesOf(base64: string): Uint8Array {
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
-}
-
 function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<(() => void) | null>(null)
@@ -319,21 +313,16 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     window.addEventListener('focus', reassert)
     document.addEventListener('visibilitychange', reassert)
 
-    const stream = new EventSource(streamUrl(term.id))
-    stream.onmessage = event => { xterm.write(bytesOf(event.data)); noteOutput(term.id) }
-    stream.addEventListener('exit', () => {
-      stream.close()
-      termStore.ended(term.id)
-      xterm.write('\r\n\x1b[2m[the session ended; it can be resumed from Sessions or with claude --resume]\x1b[0m\r\n')
+    const stopWatching = watchTerm(term.id, {
+      data: bytes => { xterm.write(bytes); noteOutput(term.id) },
+      exit: () => {
+        termStore.ended(term.id)
+        xterm.write('\r\n\x1b[2m[the session ended; it can be resumed from Sessions or with claude --resume]\x1b[0m\r\n')
+      },
     })
-    stream.onerror = () => {
-      // The browser retries by itself while the API is there. When it is
-      // gone for good the terminal is too.
-      if (stream.readyState === EventSource.CLOSED) termStore.ended(term.id)
-    }
 
     return () => {
-      stream.close()
+      stopWatching()
       window.removeEventListener('focus', reassert)
       document.removeEventListener('visibilitychange', reassert)
       observer.disconnect()
