@@ -7,6 +7,7 @@ import '@xterm/xterm/css/xterm.css'
 import { COLORS } from '@/lib/colors'
 import { TYPE } from '@/lib/type'
 import { autonomyStore, turnLabel } from '@/lib/autonomy'
+import { dismiss, findUrls, linkStore, openIn, ordered } from '@/lib/term/links'
 import {
   closeTerm, noteOutput, sendInput, sendResize, streamUrl, termStore, uploadFile, type TermInfo,
 } from '@/lib/term/store'
@@ -139,6 +140,8 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
         </button>
       </div>
 
+      <LinkMenu />
+
       <div className="flex-1 relative" style={{ minHeight: 0 }}>
         {terms.map(term => (
           <div
@@ -151,6 +154,66 @@ export function TerminalDock({ wide, onToggleWide }: { wide: boolean; onToggleWi
         ))}
       </div>
     </div>
+  )
+}
+
+/** Where to open a link from a terminal: each browser and Chrome profile. */
+function LinkMenu() {
+  const link = useSyncExternalStore(linkStore.subscribe, linkStore.get, () => null)
+  const list = useSyncExternalStore(linkStore.subscribe, linkStore.browsers, () => null)
+  const [failed, setFailed] = useState('')
+  useEffect(() => {
+    setFailed('')
+    if (!link) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss(link) }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [link])
+  if (!link) return null
+  const choices = [...ordered(list ?? [], link.url, link.title), { id: 'here', label: 'this browser', profile: '' }]
+  const asked = link.x < 0
+  const left = asked ? undefined : Math.max(8, Math.min(link.x, window.innerWidth - 330))
+  const top = asked ? undefined : Math.max(8, Math.min(link.y + 12, window.innerHeight - 40 - choices.length * 24))
+  return (
+    <>
+      <div className="fixed inset-0" style={{ zIndex: 60 }} onClick={() => dismiss(link)} />
+      <div
+        role="menu"
+        aria-label="open the link in"
+        className={`${TYPE.small} fixed flex flex-col rounded py-1`}
+        style={{
+          zIndex: 61, left, top, width: 320, maxHeight: '70vh', overflowY: 'auto',
+          ...(asked ? { right: 16, top: 56 } : {}),
+          background: '#0b1224', border: `1px solid ${COLORS.holoBorder12}`, boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+        }}
+      >
+        <div className="px-3 pb-1 truncate" style={{ color: COLORS.textMuted }} title={link.url}>
+          {asked ? `${link.title} wants to open ` : 'open '}<span style={{ color: COLORS.textPrimary }}>{link.url.replace(/^https?:\/\//, '')}</span>
+        </div>
+        {list === null && <div className="px-3 py-1" style={{ color: COLORS.textMuted }}>finding browsers…</div>}
+        {choices.map((b, i) => (
+          <button
+            key={b.id}
+            role="menuitem"
+            autoFocus={i === 0}
+            onClick={() => void openIn(link, b.id).then(ok => { if (!ok) setFailed(b.label) })}
+            className="text-left px-3 py-0.5"
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: i === 0 ? COLORS.holoBright : COLORS.textPrimary }}
+          >
+            {b.label}
+          </button>
+        ))}
+        <button
+          role="menuitem"
+          onClick={() => { void navigator.clipboard?.writeText(link.url); dismiss(link) }}
+          className="text-left px-3 py-0.5"
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: COLORS.textMuted }}
+        >
+          copy the link
+        </button>
+        {failed && <div className="px-3 pt-1" style={{ color: COLORS.waiting_permission }}>could not open it in {failed}</div>}
+      </div>
+    </>
   )
 }
 
@@ -183,6 +246,32 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       theme: {
         background: '#070b18', foreground: '#d6f2ff', cursor: '#66ccff',
         selectionBackground: 'rgba(102, 204, 255, 0.3)',
+      },
+      // A link Claude Code marks as one: you choose the browser and profile.
+      linkHandler: {
+        activate: (event, url) => linkStore.ask({ url, term: term.id, title: term.title, x: event.clientX, y: event.clientY }),
+      },
+    })
+    // A bare address printed by any program (`gcloud auth login` prints one
+    // across several rows): the same choice.
+    const links = xterm.registerLinkProvider({
+      provideLinks(y, done) {
+        const buffer = xterm.buffer.active
+        const cols = xterm.cols
+        let first = y - 1
+        while (first > 0 && buffer.getLine(first)?.isWrapped) first -= 1
+        let last = y - 1
+        while (buffer.getLine(last + 1)?.isWrapped) last += 1
+        let text = ''
+        for (let row = first; row <= last; row++) text += buffer.getLine(row)?.translateToString(row === last) ?? ''
+        const at = (offset: number) => ({ x: (offset % cols) + 1, y: first + Math.floor(offset / cols) + 1 })
+        const found = findUrls(text).map(({ url, start, end }) => ({
+          text: url,
+          range: { start: at(start), end: at(end - 1) },
+          decorations: { underline: true, pointerCursor: true },
+          activate: (event: MouseEvent) => linkStore.ask({ url, term: term.id, title: term.title, x: event.clientX, y: event.clientY }),
+        })).filter(link => link.range.start.y <= y && link.range.end.y >= y)
+        done(found.length ? found : undefined)
       },
     })
     const fitter = new FitAddon()
@@ -249,6 +338,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       document.removeEventListener('visibilitychange', reassert)
       observer.disconnect()
       typed.dispose()
+      links.dispose()
       xterm.dispose()
       xtermRef.current = null
     }

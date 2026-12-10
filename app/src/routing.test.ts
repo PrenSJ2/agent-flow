@@ -691,3 +691,14 @@ test('a tab is working when tare says so, whatever it prints', async () => {
   assert.deepEqual(afterTold({ busy: { a: true }, unseen: {} }, { a: false }, () => true).unseen, {})
   assert.deepEqual(afterTold({ busy: {}, unseen: {} }, { a: true }, () => false).busy, { a: true })
 })
+
+test('links are found whole, and the browser offered first is the last used or the project\'s profile', async () => {
+  const { findUrls, ordered } = await import('../../web/lib/term/links')
+  const line = 'Go to: https://accounts.google.com/o/oauth2/auth?x=1&y=2. Then (see https://a.b/c)'
+  assert.deepEqual(findUrls(line).map(u => u.url), ['https://accounts.google.com/o/oauth2/auth?x=1&y=2', 'https://a.b/c'])
+  const list = [
+    { id: 'chrome:Default', label: 'Chrome · Personal', profile: 'Personal' },
+    { id: 'chrome:Profile 11', label: 'Chrome · dough.tax', profile: 'dough.tax' },
+  ]
+  assert.equal(ordered(list, 'https://x.y', 'dough.tax')[0].id, 'chrome:Profile 11')
+})

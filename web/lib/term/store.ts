@@ -1,4 +1,5 @@
 import { CONSOLE_URL } from '../routing/api'
+import { offerAsked } from './links'
 
 /**
  * The Claude Code terminals open in the UI.
@@ -303,6 +304,11 @@ export async function syncRunning(first = false): Promise<void> {
     if (!res.ok) return
     const body = await res.json() as { terms?: unknown }
     if (!Array.isArray(body.terms)) return
+    offerAsked(body.terms.flatMap(raw => {
+      const r = raw as Record<string, unknown>
+      return typeof r.link === 'string' && r.link && typeof r.id === 'string'
+        ? [{ id: r.id, title: typeof r.title === 'string' ? r.title : '', link: r.link }] : []
+    }))
     listed = body.terms.flatMap(raw => {
       const info = asInfo(raw as Record<string, unknown>)
       return info ? [info] : []
