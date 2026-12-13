@@ -10,6 +10,7 @@ import { pushTimelineBlock, type ProcessEventContext, type MutableEventState } f
 import { edgeId, asString, asBoolean } from './types'
 import { compareRootsByProject } from '@/lib/routing/scene'
 import { layoutFleets, positionsOf, carryToolCalls } from '@/lib/fleet-layout'
+import { routingStore } from '@/lib/routing/store'
 
 /**
  * Lay the whole canvas out again: session roots in rows, each one's agents
@@ -19,13 +20,17 @@ import { layoutFleets, positionsOf, carryToolCalls } from '@/lib/fleet-layout'
  * depends on what is under it. Roots are ordered by project first, so one
  * project's sessions sit side by side, and the order is stable, so an
  * arriving root does not permute the ones already placed.
+ *
+ * On the ALL view the roots go in project columns, each as wide as what the
+ * project shows: its sessions, their bubble lanes, and its closed sessions,
+ * which the routing view knows about and the simulation does not.
  */
 export function respaceRoots(state: { agents: Map<string, Agent>; toolCalls?: Map<string, ToolCallNode> }): void {
   const before = positionsOf(state.agents.values())
   const roots = []
   for (const a of state.agents.values()) if (!a.parentId || !state.agents.has(a.parentId)) roots.push(a)
   roots.sort(compareRootsByProject)
-  layoutFleets(state.agents.values(), roots, ROOT_SPACING)
+  layoutFleets(state.agents.values(), roots, ROOT_SPACING, routingStore.columns() ?? undefined)
   if (state.toolCalls) carryToolCalls(before, state.agents, state.toolCalls)
 }
 

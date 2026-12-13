@@ -65,6 +65,13 @@ export function findBubbleAgentAt(
     const anchorX = agent.x + radius + AGENT_DRAW.bubbleAnchorOffset
     let cursorY = agent.y + AGENT_DRAW.bubbleCursorY
     for (const bubble of agent.messageBubbles) {
+      // What the last frame drew, when it has drawn: bubbles left out for
+      // want of room cannot be clicked.
+      if (bubble._drawnRect !== undefined) {
+        const r = bubble._drawnRect
+        if (r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return agent.id
+        continue
+      }
       const age = currentTime - bubble.time
       const alpha = bubbleAlpha(age, agent.opacity)
       if (alpha < 0.01) continue

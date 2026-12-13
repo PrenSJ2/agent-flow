@@ -51,6 +51,9 @@ export interface Agent {
   scale: number
   /** Queued text bubbles shown on canvas — newest pushed to end */
   messageBubbles: MessageBubble[]
+  /** On the ALL view, the band of canvas a session root's project owns,
+   *  relative to its x. Set by the fleet layout; see `lib/fleet-layout`. */
+  column?: { left: number; right: number; lane: number }
 }
 
 export interface MessageBubble {
@@ -64,6 +67,9 @@ export interface MessageBubble {
   /** Cached word-wrapped lines (avoids re-wrapping every frame) */
   _cachedWrappedLines?: string[]
   _cachedWrappedFont?: string
+  /** Where the last frame drew it; null when it was left out for want of
+   *  room. Read by hit-detection so a click matches what is on screen. */
+  _drawnRect?: { x: number; y: number; w: number; h: number } | null
 }
 
 // Rich tool call with actual content

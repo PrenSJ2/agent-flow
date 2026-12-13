@@ -14,7 +14,7 @@ import { handleSubagentDispatch, handleSubagentReturn } from './handle-subagent-
 
 export interface ProcessEventContext {
   syncForceSimulation: (agents: Map<string, Agent>, edges: Edge[]) => void
-  findToolSlot: (agent: Agent, agents: Map<string, Agent>, toolCalls: Map<string, ToolCallNode>, currentTime: number) => { x: number; y: number }
+  findToolSlot: (agent: Agent, agents: Map<string, Agent>, toolCalls: Map<string, ToolCallNode>, currentTime: number) => { x: number; y: number; replaces?: string | null }
   getContextWindowSize: (modelId?: string) => number
   blockIdCounter: { current: number }
   skipForceSync: boolean

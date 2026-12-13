@@ -1,5 +1,6 @@
 'use client'
 
+import { stripTag } from '@/lib/session-namespace'
 import { CARD, Z, type AgentState } from '@/lib/agent-types'
 import { COLORS, getStateColor } from '@/lib/colors'
 import { formatTokens, formatModelName } from '@/lib/utils'
@@ -51,7 +52,7 @@ export function AgentDetailCard({
         />
         <div className="flex flex-col">
           <span className="text-xs font-mono" style={{ color: COLORS.textPrimary }}>
-            {agent.name}
+            {stripTag(agent.name)}
           </span>
           {agent.model && (
             <span className="text-[9px] font-mono" style={{ color: COLORS.textDim }}>

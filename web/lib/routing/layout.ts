@@ -1,4 +1,5 @@
-import { ROUTER_NODE, type Scene } from './scene'
+import { ROUTER_NODE, type Scene, type SceneGhost } from './scene'
+import { FLEET, type Column, type Rect } from '../fleet-layout'
 
 /**
  * Where everything in the routing view sits.
@@ -29,22 +30,32 @@ import { ROUTER_NODE, type Scene } from './scene'
 
 export interface Point { x: number; y: number }
 
+/** A session root as the layout sees it: where it is, and its column. */
+export interface RootPoint extends Point { column?: Column }
+
 /** Node id -> position. Rebuilt every frame, read by drawing and clicking. */
 export type Positions = Map<string, Point>
 
 export const ROUTING_GEOMETRY = {
   routerRadius: 34,
   projectRadius: 22,
-  /** A session that is not on the canvas is drawn the size of one that is. */
-  ghostRadius: 28,
+  /**
+   * A session that is not on the canvas -- closed, or not started -- is drawn
+   * small: it is not doing anything, and a full-size node took a full slot.
+   */
+  ghostRadius: 20,
   /** Distance between levels: router to hubs, hubs to the top row of sessions. */
   levelGap: 190,
   /** The least two hubs are apart, which is the room one hub's label needs. */
   hubSpacing: 240,
   /** How far under its hub a session that is not on the canvas sits. */
   ghostDrop: 190,
-  /** Distance between two stand-ins of one project. */
-  ghostStep: 170,
+  /** Distance between two stand-ins of one project: one compact label wide. */
+  ghostStep: 130,
+  /** The most stand-ins drawn for one project; the rest are a count. */
+  maxGhosts: 2,
+  /** Width of the "+3 closed" chip that stands for the rest. */
+  chipW: 84,
   /** Screen pixels the timeline bar covers at the bottom of the canvas. */
   bottomReserve: 96,
   /** Screen pixels the routes panel covers on the right when it is open. */
@@ -79,16 +90,46 @@ export function gridPositions(count: number, spacing: number): Point[] {
   return out
 }
 
+export const moreNode = (project: string) => `route:more:${project}`
+
+/**
+ * A project's closed sessions as drawn: the few most recently routed to, and
+ * how many more there are, which are drawn as one chip.
+ */
+export function closedSessions(scene: Scene, project: string): { shown: SceneGhost[]; hidden: number } {
+  const mine = scene.ghosts.filter(ghost => ghost.project === project)
+  // Routes are newest first, so a ghost's first route is its most recent.
+  const recency = (ghost: SceneGhost) => {
+    const i = scene.routes.findIndex(r => r.sessionNode === ghost.node)
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i
+  }
+  mine.sort((a, b) => recency(a) - recency(b) || a.node.localeCompare(b.node))
+  const max = ROUTING_GEOMETRY.maxGhosts
+  return { shown: mine.slice(0, max), hidden: Math.max(0, mine.length - max) }
+}
+
+/** The width a project's closed sessions take in its column. */
+export function closedLaneWidth(scene: Scene, project: string): number {
+  const { shown, hidden } = closedSessions(scene, project)
+  if (shown.length === 0) return 0
+  return shown.length * ROUTING_GEOMETRY.ghostStep + (hidden ? ROUTING_GEOMETRY.chipW : 0)
+}
+
 /**
  * The router, every hub and every stand-in, placed for this frame.
  *
  * `rootAt` gives a session root's current position, or null if the canvas no
  * longer has it. With `active` false -- any view but ALL -- nothing is placed.
+ *
+ * A project's closed sessions go in its own column, in the lane the fleet
+ * layout kept free for them right of its live sessions (`Column.lane`), never
+ * in the gap between two columns. A project with nothing running gets a
+ * column of its own at the end of the row, as wide as its closed sessions.
  */
 export function placeRouting(
   active: boolean,
   scene: Scene,
-  rootAt: (agentId: string) => Point | null,
+  rootAt: (agentId: string) => RootPoint | null,
 ): Positions {
   const positions: Positions = new Map()
   if (!active) return positions
@@ -97,18 +138,28 @@ export function placeRouting(
   // A hub with sessions on the canvas sits above the middle of them.
   const wanted: { node: string; x: number }[] = []
   const unplaced: string[] = []
+  const laneOf = new Map<string, number>()
   let top = Infinity
+  let minX = Infinity, maxX = -Infinity
   for (const project of scene.projects) {
     let sum = 0, n = 0
+    let lane = -Infinity
     for (const id of project.roots) {
       const at = rootAt(id)
       if (!at) continue
       sum += at.x
       n++
       top = Math.min(top, at.y)
+      const column = at.column
+      lane = Math.max(lane, at.x + (column ? column.lane : FLEET.rootRight))
+      minX = Math.min(minX, at.x - (column ? column.left : FLEET.rootLeft))
+      maxX = Math.max(maxX, at.x + (column ? column.right : FLEET.rootRight + closedLaneWidth(scene, project.name)))
     }
     if (n === 0) unplaced.push(project.node)
-    else wanted.push({ node: project.node, x: sum / n })
+    else {
+      wanted.push({ node: project.node, x: sum / n })
+      laneOf.set(project.node, lane)
+    }
   }
   const sessionsOnCanvas = top !== Infinity
   // With nothing running the router is the origin and the tree hangs from it.
@@ -121,16 +172,29 @@ export function placeRouting(
   for (let i = 1; i < wanted.length; i++) {
     wanted[i].x = Math.max(wanted[i].x, wanted[i - 1].x + G.hubSpacing)
   }
-  // A project nothing is running in has no sessions to sit above. They go on
-  // the ends of the row, alternating, so the row stays centred on the rest.
+  // A project nothing is running in has no sessions to sit above. Each gets
+  // a column as wide as its closed sessions, on the ends of the row,
+  // alternating, so the row stays centred on the rest.
+  const nameOf = new Map(scene.projects.map(project => [project.node, project.name]))
+  const widthOf = (node: string) => {
+    const { shown, hidden } = closedSessions(scene, nameOf.get(node) ?? '')
+    const items = shown.length + (hidden ? 1 : 0)
+    return Math.max(G.hubSpacing, items * G.ghostStep)
+  }
   if (wanted.length === 0) {
+    const widths = unplaced.map(widthOf)
+    let cursor = -widths.reduce((sum, w) => sum + w, 0) / 2
     unplaced.forEach((node, i) => {
-      wanted.push({ node, x: (i - (unplaced.length - 1) / 2) * G.hubSpacing })
+      wanted.push({ node, x: cursor + widths[i] / 2 })
+      cursor += widths[i]
     })
   } else {
+    let right = Math.max(maxX + FLEET.fleetGap / 2, wanted[wanted.length - 1].x + G.hubSpacing / 2)
+    let left = Math.min(minX - FLEET.fleetGap / 2, wanted[0].x - G.hubSpacing / 2)
     unplaced.forEach((node, i) => {
-      if (i % 2 === 0) wanted.push({ node, x: wanted[wanted.length - 1].x + G.hubSpacing })
-      else wanted.unshift({ node, x: wanted[0].x - G.hubSpacing })
+      const w = widthOf(node)
+      if (i % 2 === 0) { wanted.push({ node, x: right + w / 2 }); right += w }
+      else { wanted.unshift({ node, x: left - w / 2 }); left -= w }
     })
   }
   for (const hub of wanted) positions.set(hub.node, { x: hub.x, y: hubY })
@@ -138,38 +202,41 @@ export function placeRouting(
   const routerX = wanted.length ? (wanted[0].x + wanted[wanted.length - 1].x) / 2 : 0
   positions.set(ROUTER_NODE, { x: routerX, y: sessionsOnCanvas || wanted.length ? routerY : 0 })
 
-  // A session that is not on the canvas sits in the row of sessions, under
-  // its hub: one step right, one left, two right, and so on. The slot
-  // directly underneath is left free when the project has sessions on the
-  // canvas, because the lines down to them start there. A slot a session or
-  // another stand-in already has is passed over.
-  const taken: Point[] = []
+  // Closed sessions: in the project's lane, in the row of sessions; or, for a
+  // project with nothing running, in a row centred under its hub.
+  const y = hubY + G.ghostDrop
   for (const project of scene.projects) {
-    for (const id of project.roots) {
-      const root = rootAt(id)
-      if (root) taken.push(root)
+    const hub = positions.get(project.node)
+    if (!hub) continue
+    const { shown, hidden } = closedSessions(scene, project.name)
+    const items = shown.length + (hidden ? 1 : 0)
+    if (items === 0) continue
+    const lane = laneOf.get(project.node)
+    const xOf = lane !== undefined
+      ? (i: number) => lane + G.ghostStep * (i + 0.5)
+      : (i: number) => hub.x + (i - (items - 1) / 2) * G.ghostStep
+    shown.forEach((ghost, i) => positions.set(ghost.node, { x: xOf(i), y }))
+    if (hidden) {
+      const x = lane !== undefined ? lane + G.ghostStep * shown.length + G.chipW / 2 : xOf(shown.length)
+      positions.set(moreNode(project.name), { x, y })
     }
-  }
-  const free = (x: number, y: number) =>
-    taken.every(other => Math.abs(other.x - x) >= G.ghostStep - 1 || Math.abs(other.y - y) >= G.ghostStep - 1)
-  const used = new Map<string, number>()
-  for (const ghost of scene.ghosts) {
-    const hub = scene.projects.find(project => project.name === ghost.project)
-    const at = hub ? positions.get(hub.node) : undefined
-    if (!hub || !at) continue
-    const hasRoots = hub.roots.some(id => rootAt(id) !== null)
-    let slot = used.get(hub.node) ?? (hasRoots ? 1 : 0)
-    const y = at.y + G.ghostDrop
-    let x = at.x
-    for (let tries = 0; tries < 64; tries++, slot++) {
-      x = at.x + Math.ceil(slot / 2) * (slot % 2 === 1 ? 1 : -1) * G.ghostStep
-      if (free(x, y)) break
-    }
-    used.set(hub.node, slot + 1)
-    taken.push({ x, y })
-    positions.set(ghost.node, { x, y })
   }
   return positions
+}
+
+/**
+ * The boxes the routing nodes and their labels take, for whatever else is
+ * drawn near them (message bubbles) to keep clear of.
+ */
+export function routingRects(positions: Positions): Rect[] {
+  const out: Rect[] = []
+  for (const [node, at] of positions) {
+    if (node === ROUTER_NODE) out.push({ x1: at.x - 130, y1: at.y - 42, x2: at.x + 130, y2: at.y + 82 })
+    else if (node.startsWith('route:project:')) out.push({ x1: at.x - 95, y1: at.y - 28, x2: at.x + 95, y2: at.y + 92 })
+    else if (node.startsWith('route:more:')) out.push({ x1: at.x - 42, y1: at.y - 10, x2: at.x + 42, y2: at.y + 10 })
+    else out.push({ x1: at.x - 60, y1: at.y - 26, x2: at.x + 60, y2: at.y + 50 })
+  }
+  return out
 }
 
 export type RoutingHit =

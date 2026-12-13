@@ -3,7 +3,7 @@ import { COLORS } from '@/lib/colors'
 import { resolveTabColor } from '@/lib/tabcolor'
 import { alphaHex } from '@/lib/utils'
 import { statusLabel } from '@/lib/routing/api'
-import { ROUTING_GEOMETRY, type Point } from '@/lib/routing/layout'
+import { ROUTING_GEOMETRY, closedSessions, moreNode, type Point } from '@/lib/routing/layout'
 import type { RouteTone } from '@/lib/routing/route-path'
 import { ROUTER_NODE, type SceneRoute } from '@/lib/routing/scene'
 import { routingStore } from '@/lib/routing/store'
@@ -247,25 +247,51 @@ export function drawRouting(
   }
 
   // ── Sessions a route points at that are not on the canvas ────────────────
+  // Compact, in their project's column: small, one short line of name and
+  // one of state. Past a couple per project the rest are one "+n" chip.
   for (const ghost of scene.ghosts) {
     const at = place(ghost.node, G.ghostRadius)
-    if (!at) continue
+    if (!at || !positions.has(ghost.node)) continue
     const color = resolveTabColor(ghost.project)
+    const hovered = routingStore.hovered() === ghost.node
     const selected = selection?.type === 'route'
       && scene.routes.some(r => r.route.id === selection.id && r.sessionNode === ghost.node)
     // Drawn by the agent painter itself, as the session it is. Only what
     // an idle session cannot have -- context used -- is missing.
     const asked = scene.routes.find(r => r.sessionNode === ghost.node)?.route.prompt?.trim()
     const under = drawSessionNode(ctx, at.x, at.y, asked || ghost.label, color, time, {
-      hovered: routingStore.hovered() === ghost.node, selected, planned: ghost.planned,
+      hovered, selected, planned: ghost.planned,
+      radius: G.ghostRadius, labelWidth: G.ghostStep - 16,
     })
     // An idle session says nothing more, like the working ones. One that is
     // not running anywhere says so, because a click will start it.
     const inPanel = ghost.sessionId !== null
       && termStore.get().terms.some(t => t.alive && t.session_id === ghost.sessionId)
+    const reopenable = !inPanel && ghost.sessionId && ghost.path
     const state = ghost.planned ? 'not started'
-      : !inPanel && ghost.sessionId && ghost.path ? 'closed · click to reopen' : ''
-    if (state) label(ctx, state, at.x, under, COLORS.textMuted)
+      : reopenable ? (hovered ? 'click to reopen' : 'closed') : ''
+    if (state) label(ctx, state, at.x, under - 2, COLORS.textMuted, '9px monospace', G.ghostStep - 16)
+  }
+  for (const project of scene.projects) {
+    const at = positions.get(moreNode(project.name))
+    if (!at) continue
+    const { hidden } = closedSessions(scene, project.name)
+    const text = `+${hidden} closed`
+    ctx.font = '10px monospace'
+    const w = Math.min(G.chipW - 4, ctx.measureText(text).width + 14)
+    ctx.fillStyle = COLORS.cardBgDark
+    ctx.strokeStyle = resolveTabColor(project.name) + alphaHex(0.5)
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 3])
+    ctx.beginPath()
+    ctx.roundRect(at.x - w / 2, at.y - 8, w, 16, 8)
+    ctx.fill()
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.fillStyle = COLORS.textMuted
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, at.x, at.y + 0.5)
   }
 
   // ── How each session was told to work ────────────────────────────────────

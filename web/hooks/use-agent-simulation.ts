@@ -10,7 +10,7 @@ import {
 } from '@/lib/agent-types'
 import { MOCK_SCENARIO } from '@/lib/mock-scenario'
 import { ALL_SESSIONS } from '@/lib/session-namespace'
-import { TOOL_CARD_W, TOOL_CARD_H, FORCE, TOOL_SLOT, BUBBLE_VISIBLE_S, MODEL_FAMILY_CONTEXT, DEFAULT_CONTEXT_SIZE, FALLBACK_CONTEXT_SIZE, ANIM_SPEED } from '@/lib/canvas-constants'
+import { FORCE, MODEL_FAMILY_CONTEXT, DEFAULT_CONTEXT_SIZE, FALLBACK_CONTEXT_SIZE, ANIM_SPEED } from '@/lib/canvas-constants'
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide, type Simulation } from 'd3-force'
 
 import type { SimulationState, ForceNode, ForceLink, UseAgentSimulationOptions } from './simulation/types'
@@ -18,6 +18,9 @@ import { createEmptyState, MAX_EVENT_LOG } from './simulation/types'
 import { processEvent, type ProcessEventContext } from './simulation/process-event'
 import { computeNextFrame } from './simulation/animate'
 import { snapVisualState } from './simulation/snap-visual-state'
+import { respaceRoots } from './simulation/handle-agent-events'
+import { toolSlot } from '@/lib/fleet-layout'
+import { routingStore } from '@/lib/routing/store'
 
 /** ms between React state updates — canvas uses frameRef for smooth 60fps */
 const UI_THROTTLE_MS = 250
@@ -110,51 +113,34 @@ export function useAgentSimulation(options: UseAgentSimulationOptions = {}) {
   }, [])
 
   // ─── Tool slot placement ─────────────────────────────────────────────────
+  // Straight down under the agent, inside its column: see `toolSlot`.
   const findToolSlot = useCallback((
     agent: Agent, agents: Map<string, Agent>,
-    toolCalls: Map<string, ToolCallNode>, currentTime: number,
-  ): { x: number; y: number } => {
-    const visibleBubbles = agent.messageBubbles.filter(b => currentTime - b.time <= BUBBLE_VISIBLE_S)
-    const bubbleRect = visibleBubbles.length > 0 ? {
-      x1: agent.x + 30, y1: agent.y - 30,
-      x2: agent.x + 300, y2: agent.y - 20 + visibleBubbles.length * 60 + 20,
-    } : null
+    toolCalls: Map<string, ToolCallNode>,
+  ): { x: number; y: number; replaces: string | null } => {
+    let hasChildren = false
+    for (const other of agents.values()) if (other.parentId === agent.id) { hasChildren = true; break }
+    return toolSlot(agent, hasChildren, toolCalls.values())
+  }, [])
 
-    const overlaps = (cx: number, cy: number) => {
-      if (bubbleRect && cx + TOOL_CARD_W / 2 > bubbleRect.x1 && cx - TOOL_CARD_W / 2 < bubbleRect.x2
-        && cy + TOOL_CARD_H / 2 > bubbleRect.y1 && cy - TOOL_CARD_H / 2 < bubbleRect.y2) return true
-      for (const tc of toolCalls.values()) {
-        if (Math.abs(cx - tc.x) < TOOL_CARD_W && Math.abs(cy - tc.y) < TOOL_CARD_H) return true
-      }
-      // Not over another agent or the label under it.
-      for (const other of agents.values()) {
-        if (other.id === agent.id) continue
-        if (Math.abs(cx - other.x) < TOOL_CARD_W / 2 + 60
-          && cy > other.y - 60 - TOOL_CARD_H / 2 && cy < other.y + 95 + TOOL_CARD_H / 2) return true
-      }
-      return false
-    }
-
-    let outAngle = -Math.PI / 2
-    if (agent.parentId) {
-      const parent = agents.get(agent.parentId)
-      if (parent) {
-        outAngle = Math.atan2(agent.y - parent.y, agent.x - parent.x)
-      }
-    }
-
-    for (let ring = 1; ring <= TOOL_SLOT.maxRings; ring++) {
-      const dist = TOOL_SLOT.baseDistance + ring * TOOL_SLOT.ringIncrement
-      const steps = TOOL_SLOT.baseSteps + ring * TOOL_SLOT.stepsPerRing
-      for (let i = 0; i < steps; i++) {
-        const sweep = (i / (steps - 1) - 0.5) * Math.PI
-        const angle = outAngle + sweep
-        const cx = agent.x + Math.cos(angle) * dist
-        const cy = agent.y + Math.sin(angle) * dist
-        if (!overlaps(cx, cy)) return { x: cx, y: cy }
-      }
-    }
-    return { x: agent.x + Math.cos(outAngle) * TOOL_SLOT.fallbackDistance, y: agent.y + Math.sin(outAngle) * TOOL_SLOT.fallbackDistance }
+  // ─── Project columns follow the routing view ─────────────────────────────
+  // The ALL view's columns are sized for each project's closed sessions,
+  // which arrive with the route log, not with an event. When the grouping or
+  // those sizes change, lay the canvas out again.
+  useEffect(() => {
+    let key = routingStore.columnsKey()
+    return routingStore.subscribe(() => {
+      const next = routingStore.columnsKey()
+      if (next === key) return
+      key = next
+      const prev = frameRef.current
+      if (prev.agents.size === 0) return
+      const agents = new Map<string, Agent>()
+      for (const [id, a] of prev.agents) agents.set(id, { ...a })
+      const toolCalls = new Map(prev.toolCalls)
+      respaceRoots({ agents, toolCalls })
+      frameRef.current = { ...prev, agents, toolCalls }
+    })
   }, [])
 
   const getContextWindowSize = useCallback((modelId?: string): number => {

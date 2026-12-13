@@ -82,7 +82,9 @@ export function drawContextComposition(
   ctx.fillStyle = COLORS.textMuted
   ctx.font = `${CONTEXT_BAR.fontSize}px monospace`
   ctx.textAlign = 'center'
-  ctx.fillText(`${formatTokens(total)} / ${formatTokens(agent.tokensMax)} tokens`, agent.x, barY + barHeight + CONTEXT_BAR.labelPadding)
+  // As wide as the bar and no wider: "984k / 1000k tokens" ran past it into
+  // whatever stood beside the node.
+  ctx.fillText(truncateText(ctx, `${formatTokens(total)}/${formatTokens(agent.tokensMax)} tok`, barWidth + 4), agent.x, barY + barHeight + CONTEXT_BAR.labelPadding)
 
   // Segments
   const segments = contextSegments(bd)
@@ -364,10 +366,10 @@ export function drawSessionNode(
   label: string,
   color: string,
   time: number,
-  opts: { hovered: boolean; selected: boolean; planned: boolean },
+  opts: { hovered: boolean; selected: boolean; planned: boolean; radius?: number; labelWidth?: number },
 ): number {
   const breathe = Math.sin(time * ANIM.breathe.idleSpeed) * ANIM.breathe.idleAmp + 1
-  const r = NODE.radiusMain * breathe
+  const r = (opts.radius ?? NODE.radiusMain) * breathe
   const agent = { x, y, state: 'idle', isMain: true, depth: 0, runtime: 'claude' } as Agent
   ctx.save()
   if (opts.planned) ctx.globalAlpha = 0.6
@@ -386,7 +388,7 @@ export function drawSessionNode(
   ctx.font = '10px monospace'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-  ctx.fillText(truncateText(ctx, label, r * AGENT_DRAW.labelWidthMultiplier), x, y + r + AGENT_DRAW.labelYOffset)
+  ctx.fillText(truncateText(ctx, label, opts.labelWidth ?? r * AGENT_DRAW.labelWidthMultiplier), x, y + r + AGENT_DRAW.labelYOffset)
   ctx.restore()
   return y + r + AGENT_DRAW.labelYOffset + 14
 }

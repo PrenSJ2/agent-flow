@@ -90,3 +90,34 @@ export function sessionColorOf(agentName: string): string | null {
   const repo = tag.includes('#') ? tag.slice(0, tag.indexOf('#')) : tag
   return repo ? resolveTabColor(repo) : null
 }
+
+/**
+ * A session's name on the canvas, from its first prompt.
+ *
+ * The prompt is often not prose: a pasted path, an image's file name, a
+ * slash command's `<command-name>` markup. Shown raw, a root read
+ * `Users/seb/.l…` -- and worse, since the name was also used to find the
+ * session's tag, everything up to the first `/` of the prompt was taken for
+ * one. Markup is dropped, home directories are folded to `~`, and a prompt
+ * that is nothing but a path gives way to `fallback`, the folder name.
+ */
+export function sessionTitle(prompt: string, fallback: string, max = 40): string {
+  let text = prompt
+    .replace(/<command-name>\s*([^<]*)<\/command-name>/g, ' $1 ')
+    .replace(/<[^>]{1,80}>/g, ' ')
+    .replace(/(^|[\s"'(])(?:\/Users|\/home)\/[^/\s]+(?=\/|\s|$)/g, '$1~')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // Nothing but a path (or a few): no words to name the session by.
+  // A slash command (`/review`) is a word; `~/x/y.png` is not.
+  const isPath = (word: string) => word === '~' || /^~\//.test(word) || /^\.{0,2}\/\S*\//.test(word)
+  // A file name is part of the path before it (`~/shots/Screen Shot.png`).
+  const isFile = (word: string) => /^[^\s/]+\.[A-Za-z0-9]{1,5}$/.test(word)
+  // A prompt that opens with a pasted path is named by what follows it.
+  const words = text.split(' ')
+  while (words.length && (isPath(words[0]) || (isFile(words[0]) && words.length < text.split(' ').length))) words.shift()
+  text = words.join(' ')
+  if (words.every(word => isPath(word) || isFile(word))) text = ''
+  if (!text) return fallback
+  return text.length > max ? text.slice(0, max).trimEnd() : text
+}

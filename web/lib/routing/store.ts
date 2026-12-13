@@ -1,6 +1,7 @@
 import type { RoutesStatus } from './api'
 import { openTerm, reopenSession } from '../term/store'
-import { hitTest, placeRouting, routingBounds, type Positions } from './layout'
+import { closedLaneWidth, hitTest, placeRouting, routingBounds, type Positions } from './layout'
+import type { Column, FleetGroups } from '../fleet-layout'
 import { buildScene, parseRoot, EMPTY_SCENE, type CanvasRoot, type Scene } from './scene'
 import type { RouteRecord } from './types'
 
@@ -113,7 +114,7 @@ export const routingStore = {
    * is rare. And it places every routing node for this frame, which is cheap:
    * the hubs follow the sessions, so they are derived, never stored.
    */
-  frame(agents: Map<string, { id: string; parentId: string | null; x: number; y: number; opacity: number }>): Positions {
+  frame(agents: Map<string, { id: string; parentId: string | null; x: number; y: number; opacity: number; column?: Column }>): Positions {
     if (!snapshot.active) return positions
     const next: CanvasRoot[] = []
     for (const agent of agents.values()) {
@@ -177,4 +178,32 @@ export const routingStore = {
   },
 
   bounds: () => (snapshot.active ? routingBounds(positions) : null),
+
+  /** Where the routing nodes were placed this frame. */
+  placed: (): Positions => positions,
+
+  /**
+   * How the fleet layout should group session roots into project columns,
+   * and how much room each column keeps for the project's closed sessions.
+   * Null off the ALL view, where there is one session and nothing to group.
+   */
+  columns(): FleetGroups | null {
+    if (!snapshot.active) return null
+    const scene = snapshot.scene
+    const projectOf = new Map<string, string>()
+    for (const project of scene.projects) for (const id of project.roots) projectOf.set(id, project.name)
+    return {
+      groupOf: id => projectOf.get(id) ?? parseRoot(id)?.repo ?? id,
+      reserveOf: name => closedLaneWidth(scene, name),
+    }
+  },
+
+  /** Changes exactly when `columns()` would group or size differently. */
+  columnsKey(): string {
+    if (!snapshot.active) return ''
+    const scene = snapshot.scene
+    return scene.projects
+      .map(project => `${project.name}:${project.roots.join(',')}:${closedLaneWidth(scene, project.name)}`)
+      .join('|')
+  },
 }
