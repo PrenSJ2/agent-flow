@@ -104,7 +104,8 @@ function cleanupFaded(
     // The columns they held close up. Copies, so the frame being replaced
     // is left as it was.
     for (const [id, agent] of newAgents) newAgents.set(id, { ...agent })
-    respaceRoots({ agents: newAgents })
+    if (newToolCalls === originalToolCalls) newToolCalls = new Map(originalToolCalls)
+    respaceRoots({ agents: newAgents, toolCalls: newToolCalls })
   }
 
   // Cleanup faded tool calls (opacity <= 0) and their edges

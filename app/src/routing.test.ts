@@ -42,7 +42,7 @@ const REFUSED = '1c4d8a25'
 test('the fixture carries every field of the merged record', () => {
   const raw = (FIXTURE_BODY as { routes: Record<string, unknown>[] }).routes
   const routed = ['id', 'at', 'prompt', 'kind', 'project', 'path', 'candidates', 'reason',
-    'knowledge', 'forced', 'stage', 'dispatch', 'session']
+    'knowledge', 'forced', 'approach', 'approach_why', 'stage', 'dispatch', 'session']
   const dispatched = ['id', 'at', 'action', 'project', 'path', 'session_id', 'worktree', 'pid',
     'reason', 'command', 'applied', 'stage']
   for (const route of raw) {

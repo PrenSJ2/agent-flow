@@ -187,12 +187,21 @@ export function noteOutput(id: string): void {
 
 interface Answer { ok: boolean; detail: string; term: Record<string, unknown> | null }
 
-async function post(path: string, body: unknown): Promise<Answer> {
+// Keystrokes are sent one request after another, so a request with no limit
+// froze the console whenever one stalled. tare queues input and answers at
+// once; anything slower than this is a stalled connection. Only input and
+// resizes are limited: starting a session routes first and can take a while.
+const INPUT_TIMEOUT_MS = 10_000
+
+async function post(path: string, body: unknown, timeoutMs = 0): Promise<Answer> {
+  const abort = new AbortController()
+  const timer = timeoutMs ? setTimeout(() => abort.abort(), timeoutMs) : undefined
   try {
     const res = await fetch(`${CONSOLE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: abort.signal,
     })
     if (res.status === 404) return { ok: false, detail: 'This tare is older than the UI: update it and run `tare up` again.', term: null }
     if (!res.ok) return { ok: false, detail: `tare refused the request (HTTP ${res.status}).`, term: null }
@@ -203,7 +212,10 @@ async function post(path: string, body: unknown): Promise<Answer> {
       term: out.term && typeof out.term === 'object' ? out.term as Record<string, unknown> : null,
     }
   } catch {
+    if (abort.signal.aborted) return { ok: false, detail: 'tare did not answer in time; try again.', term: null }
     return { ok: false, detail: 'tare is not running. Start it with: tare up', term: null }
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -268,8 +280,8 @@ export async function closeTerm(id: string): Promise<void> {
   termStore.remove(id)
 }
 
-export const sendInput = (id: string, data: string) => post('/api/term/input', { id, data })
-export const sendResize = (id: string, cols: number, rows: number) => post('/api/term/resize', { id, cols, rows })
+export const sendInput = (id: string, data: string) => post('/api/term/input', { id, data }, INPUT_TIMEOUT_MS)
+export const sendResize = (id: string, cols: number, rows: number) => post('/api/term/resize', { id, cols, rows }, INPUT_TIMEOUT_MS)
 
 /** Save a pasted or dropped file where the session can read it; its path. */
 export async function uploadFile(file: File): Promise<{ path: string | null; detail: string }> {

@@ -1,6 +1,7 @@
 import { Agent, NODE, ANIM } from '@/lib/agent-types'
 import { COLORS, getStateColor, contextSegments } from '@/lib/colors'
-import { sessionColorOf, stripTag } from '@/lib/session-namespace'
+import { sessionColorOf, stripTag, tagOf } from '@/lib/session-namespace'
+import { worktreeOfTag, worktreeLabel } from '@/lib/worktree'
 import {
   AGENT_DRAW, CONTEXT_BAR, CONTEXT_RING, STATS_OVERLAY,
 } from '@/lib/canvas-constants'
@@ -390,6 +391,41 @@ export function drawSessionNode(
   return y + r + AGENT_DRAW.labelYOffset + 14
 }
 
+/**
+ * Small pills above a node for where and how it runs: the branch of the git
+ * worktree it is in, and the workflow run that started it. Above, because the
+ * label and the context bar already fill the space underneath.
+ */
+function drawBadges(ctx: CanvasRenderingContext2D, agent: Agent, r: number, color: string) {
+  const badges: { text: string; color: string }[] = []
+  // A subagent's own worktree; otherwise, for a session root on ALL, the
+  // session's, which can change mid-run and so is looked up every frame.
+  const worktree = agent.worktree ?? (agent.isMain ? worktreeOfTag(tagOf(agent.id)) : undefined)
+  if (worktree) badges.push({ text: worktreeLabel(worktree), color })
+  if (agent.workflow) badges.push({ text: `workflow ${agent.workflow}`, color: COLORS.dispatch })
+  if (badges.length === 0) return
+  ctx.save()
+  ctx.font = '9px monospace'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  let y = agent.y - r - AGENT_DRAW.outerRingOffset - 12
+  for (const badge of badges) {
+    const text = truncateText(ctx, badge.text, 150)
+    const w = ctx.measureText(text).width + 12
+    ctx.beginPath()
+    ctx.roundRect(agent.x - w / 2, y - 7, w, 14, 7)
+    ctx.fillStyle = COLORS.cardBgDark
+    ctx.fill()
+    ctx.strokeStyle = badge.color + 'cc'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = badge.color
+    ctx.fillText(text, agent.x, y + 0.5)
+    y -= 17
+  }
+  ctx.restore()
+}
+
 export function drawAgents(
   ctx: CanvasRenderingContext2D,
   agents: Map<string, Agent>,
@@ -441,6 +477,7 @@ export function drawAgents(
     }
 
     drawAgentLabel(ctx, agent, r, isHovered)
+    drawBadges(ctx, agent, r, color)
 
     // Context composition — ring for main agent, bar for sub-agents
     if (agent.state !== 'complete' || agent.opacity > 0.5) {

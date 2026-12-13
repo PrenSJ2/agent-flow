@@ -11,6 +11,9 @@ import { drawPolygon, truncateText } from './draw-misc'
 import { drawSessionNode } from './draw-agents'
 import { termStore } from '@/lib/term/store'
 import { WAITING_COLOR, autonomyStore, projectTurns } from '@/lib/autonomy'
+import {
+  approachesByNode, approachLabel, setApproachHits, supervisorApproaches, type BadgeHit,
+} from '@/lib/routing/approach'
 
 /**
  * The routing view, drawn on the ALL canvas underneath the agents.
@@ -263,6 +266,38 @@ export function drawRouting(
     const state = ghost.planned ? 'not started'
       : !inPanel && ghost.sessionId && ghost.path ? 'closed · click to reopen' : ''
     if (state) label(ctx, state, at.x, under, COLORS.textMuted)
+  }
+
+  // ── How each session was told to work ────────────────────────────────────
+  // A pill beside the session node a route started (or the supervisor last
+  // reprompted): tdd, subagents, worktree... Its reason is the tooltip, found
+  // through the hit boxes recorded here.
+  {
+    const hits: BadgeHit[] = []
+    ctx.font = '10px monospace'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    for (const [node, a] of approachesByNode(scene, supervisorApproaches())) {
+      const at = place(node, G.ghostRadius)
+      if (!at) continue
+      const text = approachLabel(a.approach)
+      const w = ctx.measureText(text).width + 14
+      const h = 15
+      const x = at.x + at.r + 4
+      const y = at.y - at.r - 2
+      ctx.fillStyle = COLORS.cardBgDark
+      ctx.strokeStyle = COLORS.dispatch + alphaHex(a.by === 'supervisor' ? 1 : 0.75)
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(x, y, w, h, 7)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = COLORS.dispatch
+      ctx.fillText(text, x + 7, y + h / 2 + 0.5)
+      const who = a.by === 'supervisor' ? 'supervisor' : 'router'
+      hits.push({ x, y, w, h, title: `${text} (chosen by the ${who})${a.why ? `: ${a.why}` : ''}` })
+    }
+    setApproachHits(hits)
   }
 
   // ── The router ───────────────────────────────────────────────────────────

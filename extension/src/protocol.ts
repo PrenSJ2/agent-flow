@@ -40,6 +40,10 @@ export interface SessionInfo {
    * terminal tab read as the same workspace.
    */
   cwd?: string
+  /** The repository a session in a linked git worktree belongs to. */
+  project?: string
+  /** Set when the session runs in a linked git worktree. */
+  worktree?: import('./worktree').WorktreeInfo
   status: 'active' | 'completed'
   startTime: number
   lastActivityTime: number
@@ -56,7 +60,7 @@ export type ExtensionToWebviewMessage =
   | { type: 'session-list'; sessions: SessionInfo[] }
   | { type: 'session-started'; session: SessionInfo }
   | { type: 'session-ended'; sessionId: string }
-  | { type: 'session-updated'; sessionId: string; label: string }
+  | { type: 'session-updated'; sessionId: string; label: string; cwd?: string; project?: string; worktree?: import('./worktree').WorktreeInfo }
 
 export interface VisualizerConfig {
   mode: 'live' | 'replay'
@@ -137,6 +141,8 @@ export function emitSubagentSpawn(
   child: string,
   task: string,
   sessionId?: string,
+  /** More about the child for the canvas: its workflow run, its worktree. */
+  extra?: Record<string, unknown>,
 ): void {
   emitter.emit({
     time: emitter.elapsed(sessionId),
@@ -146,7 +152,7 @@ export function emitSubagentSpawn(
   emitter.emit({
     time: emitter.elapsed(sessionId),
     type: 'agent_spawn',
-    payload: { name: child, parent, task },
+    payload: { name: child, parent, task, ...extra },
   }, sessionId)
 }
 
@@ -171,6 +177,10 @@ export interface SubagentState {
   permissionTimer: NodeJS.Timeout | null
   permissionEmitted: boolean
   spawnEmitted: boolean
+  /** The directory its transcript says it works in, once seen. */
+  cwd?: string
+  /** Whether the canvas has been told about its worktree / workflow. */
+  annotated?: boolean
 }
 
 /** State tracked for a single watched Claude Code session */
@@ -198,6 +208,9 @@ export interface WatchedSession {
   label: string
   /** Where this session runs; see SessionInfo.cwd. */
   cwd?: string
+  /** See SessionInfo.project / SessionInfo.worktree. */
+  project?: string
+  worktree?: import('./worktree').WorktreeInfo
   labelSet: boolean
   model: string | null
   /** Maps agent names to their last emitted model ID — re-emits on model change */

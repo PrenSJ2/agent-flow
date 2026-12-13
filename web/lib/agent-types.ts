@@ -39,6 +39,12 @@ export interface Agent {
   model?: string
   currentTool?: string
   task?: string
+  /** Set when this agent runs in a git worktree of its own, apart from its
+   *  session's (a subagent started with worktree isolation). A session root's
+   *  worktree comes from the session list instead; see `lib/worktree`. */
+  worktree?: { branch: string; repo: string }
+  /** The workflow run that started this agent, when a workflow did. */
+  workflow?: string
   spawnTime: number
   completeTime?: number
   opacity: number

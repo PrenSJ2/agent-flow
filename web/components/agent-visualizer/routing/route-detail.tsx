@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { approachLabel, labelled } from '@/lib/routing/approach'
 import { COLORS } from '@/lib/colors'
 import { LEADING, TYPE } from '@/lib/type'
 import { describeRoute, type RouteTone } from '@/lib/routing/route-path'
@@ -82,6 +83,11 @@ export function RouteDetail({ route }: { route: RouteRecord }) {
           </div>
         )}
         {(first?.reason || path.stopReason) && <div>{first?.reason || path.stopReason}</div>}
+        {labelled(route.approach) && (
+          <Fact name="approach">
+            {approachLabel(route.approach)}{route.approach_why ? ` · ${route.approach_why}` : ''}
+          </Fact>
+        )}
         {route.path && (
           <Fact name={route.kind === 'new' ? 'proposed path' : 'path'}>{route.path}</Fact>
         )}

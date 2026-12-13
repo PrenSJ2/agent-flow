@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { loadRoutes, sendPrompt, type PromptOutcome, type PromptRequest } from '@/lib/routing/api'
 import { FIXTURE_REQUESTED, FIXTURE_ROUTES } from '@/lib/routing/fixture'
 import { routingStore, type RoutingSnapshot } from '@/lib/routing/store'
+import { parseSupervisorApproaches, setSupervisorApproaches } from '@/lib/routing/approach'
 
 /**
  * How often the route log is re-read while the ALL view is showing.
@@ -28,6 +29,21 @@ async function refresh(): Promise<void> {
   // A console that is gone may come back as an older one.
   else if (result.status === 'no-console') answeredBefore = false
   routingStore.setRoutes(result.status, result.routes)
+  void refreshApproaches()
+}
+
+/**
+ * The supervisor's latest strategy per session, from this page's own server
+ * (the relay reads tare's supervisor log). A server too old to have the
+ * endpoint, or none, leaves the router's picks to stand alone.
+ */
+async function refreshApproaches(): Promise<void> {
+  const relayPort = process.env.NEXT_PUBLIC_RELAY_PORT || ''
+  const url = relayPort ? `http://127.0.0.1:${relayPort}/api/approaches` : '/api/approaches'
+  try {
+    const res = await fetch(url, { cache: 'no-store' })
+    if (res.ok) setSupervisorApproaches(parseSupervisorApproaches(await res.json()))
+  } catch { /* nothing to add */ }
 }
 
 /**

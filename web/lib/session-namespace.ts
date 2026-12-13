@@ -33,7 +33,9 @@ export const ALL_SESSIONS = '__all__'
  */
 export function sessionTag(session: SessionInfo | undefined, sessionId: string): string {
   const short = sessionId.slice(0, 4)
-  const repo = session ? projectOf(session.cwd ?? '') : ''
+  // The project, not the directory: a session in a worktree of `tare` is
+  // filed under `tare`, beside the sessions in the main checkout.
+  const repo = session ? (session.project || projectOf(session.cwd ?? '')) : ''
   return repo ? `${repo}#${short}` : short
 }
 

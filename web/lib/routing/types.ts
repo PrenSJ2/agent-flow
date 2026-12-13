@@ -75,6 +75,14 @@ export interface RouteRecord {
   knowledge: AppliedKnowledge[]
   /** The user named the target. */
   forced: boolean
+  /**
+   * How the router said the work should be done: direct, plan, tdd,
+   * subagents, review, worktree, best-of-n, workflow, ralph, recursive,
+   * optionally with "+learn". '' when it decided nothing.
+   */
+  approach: string
+  /** The router's one sentence on why that approach. */
+  approach_why: string
   dispatch: RouteDispatch | null
   session: RouteSession | null
 }
@@ -153,6 +161,8 @@ export function normaliseRoute(raw: unknown): RouteRecord | null {
       .map(k => ({ name: str(k.name), kind: str(k.kind), text: str(k.text), reason: str(k.reason), path: str(k.path) }))
       .filter(k => k.name),
     forced: r.forced === true,
+    approach: str(r.approach).trim().toLowerCase(),
+    approach_why: str(r.approach_why),
     dispatch: normaliseDispatch(r.dispatch),
     session: normaliseSession(r.session),
   }

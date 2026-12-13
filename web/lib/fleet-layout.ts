@@ -129,3 +129,33 @@ export function layoutFleets<T extends Placeable>(agents: Iterable<T>, roots: T[
   }
   for (const root of roots) place(root.id, 0)
 }
+
+/** Where every agent is now, to compare with after a layout. */
+export function positionsOf(agents: Iterable<Placeable>): Map<string, { x: number; y: number }> {
+  const at = new Map<string, { x: number; y: number }>()
+  for (const agent of agents) at.set(agent.id, { x: agent.x, y: agent.y })
+  return at
+}
+
+/**
+ * An agent's tool calls go where it went.
+ *
+ * They are placed once, beside the agent, when the call starts, and every
+ * spawn lays the whole canvas out again. Left where they were, a busy agent's
+ * calls stayed behind where it used to be, strung to it across other fleets
+ * or off the edge of the view, and the agent itself looked idle.
+ */
+export function carryToolCalls<T extends { agentId: string; x: number; y: number }>(
+  before: Map<string, { x: number; y: number }>,
+  agents: Map<string, Placeable>,
+  toolCalls: Map<string, T>,
+): void {
+  for (const [id, call] of toolCalls) {
+    const agent = agents.get(call.agentId)
+    const was = before.get(call.agentId)
+    if (!agent || !was) continue
+    const dx = agent.x - was.x, dy = agent.y - was.y
+    if (dx === 0 && dy === 0) continue
+    toolCalls.set(id, { ...call, x: call.x + dx, y: call.y + dy })
+  }
+}

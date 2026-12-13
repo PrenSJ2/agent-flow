@@ -51,6 +51,8 @@ const RAW = {
       reason: 'the prompt names the prompt hook, which lives in tare',
       knowledge: [KNOWLEDGE_HOOKS],
       forced: false,
+      approach: 'tdd',
+      approach_why: 'a slow path with a clear baseline: pin it with a timing test before changing it',
       dispatch: {
         id: 'a41c09e2', at: '2026-12-06T10:42:11Z', stage: 'dispatched',
         action: 'continue', project: 'tare', path: '/Users/you/Documents/Code/tare',
@@ -73,6 +75,8 @@ const RAW = {
       reason: 'you named the target with @tare',
       knowledge: [],
       forced: true,
+      approach: 'worktree+learn',
+      approach_why: 'touches shared config, so it works apart from the live checkout and keeps what it learns',
       dispatch: {
         id: 'b7e2d410', at: '2026-12-06T10:39:03Z', stage: 'dispatched',
         action: 'start', project: 'tare', path: '/Users/you/Documents/Code/tare',
@@ -96,6 +100,7 @@ const RAW = {
       reason: 'the prompt names the NAS backup job, which homelab runs',
       knowledge: [],
       forced: false,
+      approach: '', approach_why: '',
       dispatch: {
         id: 'c0513aa7', at: '2026-12-06T10:31:45Z', stage: 'dispatched',
         action: 'start', project: 'homelab', path: '/Users/you/Documents/Code/homelab',
@@ -114,6 +119,7 @@ const RAW = {
       reason: 'the prompt names wireguard, which homelab configures',
       knowledge: [],
       forced: false,
+      approach: '', approach_why: '',
       dispatch: null,
       session: null,
     },
@@ -125,6 +131,7 @@ const RAW = {
       reason: 'fits no known project and reads as starting something new',
       knowledge: [KNOWLEDGE_SST],
       forced: false,
+      approach: '', approach_why: '',
       dispatch: null,
       session: null,
     },
@@ -139,6 +146,7 @@ const RAW = {
       reason: 'two projects could own a failing test and the prompt names neither',
       knowledge: [],
       forced: false,
+      approach: '', approach_why: '',
       dispatch: {
         id: 'f18b4c6e', at: '2026-12-06T10:11:31Z', stage: 'dispatched',
         action: 'refuse', project: null, path: null,
@@ -157,6 +165,7 @@ const RAW = {
       reason: 'a question, not work for any project, and not the start of one',
       knowledge: [],
       forced: false,
+      approach: '', approach_why: '',
       dispatch: null,
       session: null,
     },
@@ -168,6 +177,7 @@ const RAW = {
       reason: 'you named the target with @swarm',
       knowledge: [],
       forced: true,
+      approach: '', approach_why: '',
       dispatch: {
         id: '1c4d8a25', at: '2026-12-06T09:58:48Z', stage: 'dispatched',
         action: 'refuse', project: 'swarm', path: '/Users/you/Documents/Code/swarm',
