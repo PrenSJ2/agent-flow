@@ -282,7 +282,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       outbox = ''
       sending = sending.then(() => sendInput(term.id, data))
     }
-    const typed = xterm.onData(data => { claim(); outbox += data; queueMicrotask(flush) })
+    const typed = xterm.onData(data => { outbox += data; queueMicrotask(flush) })
 
     let cols = 0, rows = 0
     const fit = () => {
@@ -317,6 +317,9 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     // on drawing at that size. Clicking or typing in a terminal is using it,
     // so it says its size again then -- at most once a second while typing.
     // Setting a terminal to the size it already has changes nothing.
+    // Keys and pastes, not `onData`: xterm also answers the program's own
+    // queries through `onData`, and a window nobody is using would answer
+    // too and take the size back.
     let claimed = 0
     function claim() {
       const now = Date.now()
@@ -325,6 +328,9 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       reassert()
     }
     host.addEventListener('pointerdown', claim)
+    host.addEventListener('wheel', claim, { passive: true })
+    host.addEventListener('paste', claim, true)
+    const keyed = xterm.onKey(() => claim())
 
     const stopWatching = watchTerm(term.id, {
       data: bytes => { xterm.write(bytes); noteOutput(term.id) },
@@ -339,6 +345,9 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       window.removeEventListener('focus', reassert)
       document.removeEventListener('visibilitychange', reassert)
       host.removeEventListener('pointerdown', claim)
+      host.removeEventListener('wheel', claim)
+      host.removeEventListener('paste', claim, true)
+      keyed.dispose()
       observer.disconnect()
       typed.dispose()
       links.dispose()
