@@ -282,7 +282,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       outbox = ''
       sending = sending.then(() => sendInput(term.id, data))
     }
-    const typed = xterm.onData(data => { outbox += data; queueMicrotask(flush) })
+    const typed = xterm.onData(data => { claim(); outbox += data; queueMicrotask(flush) })
 
     let cols = 0, rows = 0
     const fit = () => {
@@ -296,7 +296,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
         void sendResize(term.id, cols, rows)
       }
     }
-    fitRef.current = fit
+    fitRef.current = () => { cols = 0; rows = 0; fit() }
     const observer = new ResizeObserver(() => fit())
     observer.observe(host)
     fit()
@@ -312,6 +312,19 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     }
     window.addEventListener('focus', reassert)
     document.addEventListener('visibilitychange', reassert)
+    // Focus alone is not enough: a window that never lost focus never hears
+    // that another one (the phone, a second browser) took the size, and goes
+    // on drawing at that size. Clicking or typing in a terminal is using it,
+    // so it says its size again then -- at most once a second while typing.
+    // Setting a terminal to the size it already has changes nothing.
+    let claimed = 0
+    function claim() {
+      const now = Date.now()
+      if (now - claimed < 1000) return
+      claimed = now
+      reassert()
+    }
+    host.addEventListener('pointerdown', claim)
 
     const stopWatching = watchTerm(term.id, {
       data: bytes => { xterm.write(bytes); noteOutput(term.id) },
@@ -325,6 +338,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       stopWatching()
       window.removeEventListener('focus', reassert)
       document.removeEventListener('visibilitychange', reassert)
+      host.removeEventListener('pointerdown', claim)
       observer.disconnect()
       typed.dispose()
       links.dispose()
