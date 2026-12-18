@@ -281,7 +281,11 @@ export async function closeTerm(id: string): Promise<void> {
 }
 
 export const sendInput = (id: string, data: string) => post('/api/term/input', { id, data }, INPUT_TIMEOUT_MS)
-export const sendResize = (id: string, cols: number, rows: number) => post('/api/term/resize', { id, cols, rows }, INPUT_TIMEOUT_MS)
+// `redraw` makes the session draw itself again even when the size has not
+// changed: what a newly attached window is sent first is the session's past
+// output, drawn at past sizes, and played back at this one it is garbled.
+export const sendResize = (id: string, cols: number, rows: number, redraw = false) =>
+  post('/api/term/resize', redraw ? { id, cols, rows, redraw } : { id, cols, rows }, INPUT_TIMEOUT_MS)
 
 /** Save a pasted or dropped file where the session can read it; its path. */
 export async function uploadFile(file: File): Promise<{ path: string | null; detail: string }> {

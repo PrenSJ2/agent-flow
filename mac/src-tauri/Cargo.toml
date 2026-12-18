@@ -1,0 +1,36 @@
+[package]
+name = "tare-mac"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+description = "tare for macOS: the console as a Mac app, with a menu bar icon"
+license = "Apache-2.0"
+
+[lib]
+name = "tare_mac_lib"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-window-state = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", default-features = false }
+url = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# Stripping the compile-time helpers (proc macros) leaves dylibs that this
+# macOS refuses to load ("mis-aligned LINKEDIT string pool"); strip only the app.
+[profile.release.build-override]
+strip = false
