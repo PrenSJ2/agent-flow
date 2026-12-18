@@ -282,21 +282,32 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       outbox = ''
       sending = sending.then(() => sendInput(term.id, data))
     }
-    const typed = xterm.onData(data => { outbox += data; queueMicrotask(flush) })
-
     let cols = 0, rows = 0
+    let hidden = false
+    let asserted = 0
     const fit = () => {
       // Hidden behind another tab it measures nothing, and fitting to
       // nothing would tell the session its window is a few cells wide.
-      if (host.offsetWidth === 0 || host.offsetHeight === 0) return
+      if (host.offsetWidth === 0 || host.offsetHeight === 0) { hidden = true; return }
+      // Shown again: another window may have resized the session meanwhile,
+      // so this one's size is said again even though it has not changed.
+      if (hidden) { hidden = false; cols = 0; rows = 0 }
       fitter.fit()
       if (xterm.cols !== cols || xterm.rows !== rows) {
         cols = xterm.cols
         rows = xterm.rows
+        asserted = Date.now()
         void sendResize(term.id, cols, rows)
       }
     }
     fitRef.current = fit
+    const typed = xterm.onData(data => {
+      // Typing is the surest sign this is the window in use. At most every
+      // few seconds, so a held key is not a stream of resizes.
+      if (Date.now() - asserted > 3000) reassert()
+      outbox += data
+      queueMicrotask(flush)
+    })
     const observer = new ResizeObserver(() => fit())
     observer.observe(host)
     fit()
@@ -312,6 +323,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     }
     window.addEventListener('focus', reassert)
     document.addEventListener('visibilitychange', reassert)
+    host.addEventListener('pointerdown', reassert)
 
     const stopWatching = watchTerm(term.id, {
       data: bytes => { xterm.write(bytes); noteOutput(term.id) },
@@ -325,6 +337,7 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       stopWatching()
       window.removeEventListener('focus', reassert)
       document.removeEventListener('visibilitychange', reassert)
+      host.removeEventListener('pointerdown', reassert)
       observer.disconnect()
       typed.dispose()
       links.dispose()
