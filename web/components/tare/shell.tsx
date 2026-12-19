@@ -250,7 +250,7 @@ export function TareShell() {
             <ProjectPage key={project} name={project} onBack={() => setProject(null)} onOpenSession={openWorker} />
           )}
           {view === 'now' && session && (
-            <SessionPage id={session} backLabel={project ?? 'Now'} onBack={() => setSession(null)} />
+            <SessionPage key={session} id={session} backLabel={project ?? 'Now'} onBack={() => setSession(null)} />
           )}
           {view === 'sessions' && <SessionsPage />}
           {view === 'skills' && <SkillsPage />}

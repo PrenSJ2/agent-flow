@@ -138,15 +138,18 @@ export function questionTail(q: string | undefined, paragraphs = 2): string | nu
   return parts.slice(-paragraphs).join('\n\n')
 }
 
-export async function reply(id: string, text: string): Promise<{ ok: boolean; detail: string }> {
+export async function reply(
+  id: string, text: string, attachments: string[] = [],
+): Promise<{ ok: boolean; detail: string }> {
   const body = text.trim()
-  if (!body || snapshot.busy[id]) return { ok: false, detail: '' }
+  // Files alone are a message: tare puts their paths in it.
+  if ((!body && attachments.length === 0) || snapshot.busy[id]) return { ok: false, detail: '' }
   commit({ busy: { ...snapshot.busy, [id]: true } })
   try {
     const r = await fetch(`${CONSOLE_URL}/v1/sessions/${encodeURIComponent(id)}/reply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: body }),
+      body: JSON.stringify(attachments.length ? { text: body, attachments } : { text: body }),
     })
     const out = await r.json().catch(() => ({})) as { error?: { message?: string } }
     if (!r.ok) return { ok: false, detail: out.error?.message ?? `tare said ${r.status}` }

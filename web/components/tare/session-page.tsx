@@ -7,6 +7,7 @@ import {
 } from '@/lib/sessions-v1'
 import { reopenSession, resumeTarget, termStore } from '@/lib/term/store'
 import { Prose } from './prose'
+import { AttachButton, AttachTray, useAttachments } from './attach'
 import { Chevron, useNow } from './now-page'
 
 /**
@@ -24,6 +25,7 @@ export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onB
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const input = useRef<HTMLTextAreaElement>(null)
+  const attach = useAttachments()
 
   const working = session?.state === 'working'
   useEffect(() => {
@@ -55,10 +57,17 @@ export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onB
   const replyable = session?.replyable ?? false
   const sending = !!busy[id]
 
-  const send = async (text: string) => {
-    const out = await reply(id, text)
-    if (out.ok) { setDraft(''); setNote(null); pinned.current = true } else if (out.detail) setNote(out.detail)
+  const send = async (text: string, withFiles = true) => {
+    if (attach.adding > 0) return
+    const sent = withFiles ? attach.files.map(f => f.id) : []
+    const out = await reply(id, text, sent)
+    if (out.ok) {
+      // The quick answers ("Your call") leave a half-written message alone.
+      if (withFiles) { setDraft(''); attach.clear(sent) }
+      setNote(null); pinned.current = true
+    } else if (out.detail) setNote(out.detail)
   }
+  const sendable = (!!draft.trim() || attach.files.length > 0) && attach.adding === 0 && !sending
   const openTerminal = async () => {
     if (held) { termStore.activate(held.id); return }
     if (resume && !session?.terminal_id && session?.state !== 'working' && session?.state !== 'waiting') {
@@ -71,7 +80,9 @@ export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onB
   const canOpen = !!held || (!!resume && session?.state === 'idle' && !session.terminal_id)
 
   return (
-    <div className="tare-chrome h-full flex flex-col" style={{ background: IOS.ground, color: IOS.text }}>
+    // A file dropped anywhere on the page is attached, not opened in its place.
+    <div className="tare-chrome h-full flex flex-col" style={{ background: IOS.ground, color: IOS.text }}
+      {...(replyable ? attach.drop : {})}>
       <div className="flex items-center gap-3 flex-shrink-0" style={{ padding: '14px 24px 12px', borderBottom: `1px solid ${IOS.separator}` }}>
         <button className="ios-link flex items-center gap-1" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
           <Chevron left /> {backLabel}
@@ -129,22 +140,28 @@ export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onB
             <>
               {waiting && (
                 <div className="flex gap-2">
-                  <button className="ios-button ios-primary flex-1" disabled={sending} onClick={() => void send(YOUR_CALL)}
+                  <button className="ios-button ios-primary flex-1" disabled={sending} onClick={() => void send(YOUR_CALL, false)}
                     title="Tell it to go with what it recommends">Your call</button>
-                  <button className="ios-button ios-secondary flex-1" disabled={sending} onClick={() => void send(CARRY_ON)}
+                  <button className="ios-button ios-secondary flex-1" disabled={sending} onClick={() => void send(CARRY_ON, false)}
                     title="Tell it to continue">Continue</button>
                 </div>
               )}
-              <div className="ios-field flex items-end gap-2" style={{ background: IOS.surface, borderRadius: 20, padding: '6px 6px 6px 14px' }}>
+              <AttachTray attach={attach} />
+              <div
+                className="ios-field flex items-end gap-2"
+                style={{ background: IOS.surface, borderRadius: 20, padding: '6px 6px 6px 8px' }}
+              >
+                <AttachButton attach={attach} />
                 <textarea
                   ref={input}
                   value={draft}
                   rows={1}
                   onChange={e => setDraft(e.target.value)}
+                  onPaste={attach.onPaste}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
-                      void send(draft)
+                      if (sendable) void send(draft)
                     }
                     if (e.key === 'Escape') { e.currentTarget.blur() }
                   }}
@@ -155,7 +172,7 @@ export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onB
                 />
                 <button
                   className="ios-send"
-                  disabled={!draft.trim() || sending}
+                  disabled={!sendable}
                   onClick={() => void send(draft)}
                   aria-label="Send"
                   title="Send (Return)"

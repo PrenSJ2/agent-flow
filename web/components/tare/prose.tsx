@@ -2,10 +2,11 @@
 
 import { Fragment, type ReactNode } from 'react'
 import { IOS } from '@/lib/ios'
+import { parseTable, type Table } from '@/lib/markdown-table'
 
 /**
- * What Claude writes, readable: paragraphs, lists, **bold**, `code` and
- * fenced blocks. Not a full Markdown renderer, only what Claude Code's
+ * What Claude writes, readable: paragraphs, lists, tables, **bold**, `code`
+ * and fenced blocks. Not a full Markdown renderer, only what Claude Code's
  * replies are made of; anything else shows as the text it is.
  */
 export function Prose({ text, size = 13.5 }: { text: string; size?: number }) {
@@ -41,6 +42,15 @@ export function Prose({ text, size = 13.5 }: { text: string; size?: number }) {
       )
       continue
     }
+    // A table can follow a line of text with no blank between, and rows that
+    // are still arriving make it longer on the next read.
+    const table = parseTable(lines, i)
+    if (table) {
+      flushPara(); flushList()
+      blocks.push(<Grid key={blocks.length} table={table} size={size} />)
+      i = table.next - 1
+      continue
+    }
     const bullet = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line)
     if (bullet) { flushPara(); list.push(bullet[1]); continue }
     if (!line.trim()) { flushPara(); flushList(); continue }
@@ -58,6 +68,38 @@ export function Prose({ text, size = 13.5 }: { text: string; size?: number }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: size, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
       {blocks}
+    </div>
+  )
+}
+
+/** A table, scrolling sideways rather than squeezing its columns to nothing. */
+function Grid({ table, size }: { table: Table; size: number }) {
+  const cell = (align: Table['align'][number]) => ({
+    textAlign: align ?? 'left', padding: '5px 12px 5px 0', verticalAlign: 'top',
+    borderBottom: `1px solid ${IOS.separator}`,
+  }) as const
+  return (
+    <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+      <table style={{ borderCollapse: 'collapse', fontSize: size - 1, lineHeight: 1.4, overflowWrap: 'normal' }}>
+        <thead>
+          <tr>
+            {table.header.map((text, c) => (
+              <th key={c} scope="col" style={{ ...cell(table.align[c]), fontWeight: 600, color: IOS.text, whiteSpace: 'nowrap' }}>
+                {inline(text)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((text, c) => (
+                <td key={c} style={{ ...cell(table.align[c]), minWidth: 56 }}>{inline(text)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

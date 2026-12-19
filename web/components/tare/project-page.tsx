@@ -6,6 +6,7 @@ import { ageOf, type V1Session } from '@/lib/sessions-v1'
 import { rollup } from '@/lib/orchestrators'
 import { reachMaster, useAgenda, useMasters } from '@/lib/orchestrators-store'
 import { Chevron, List, Row, Section, useNow } from './now-parts'
+import { AttachButton, AttachTray, useAttachments } from './attach'
 
 const AGENDA_SHOWN = 8
 
@@ -27,6 +28,7 @@ export function ProjectPage({ name, onBack, onOpenSession }: {
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null)
   const agenda = useAgenda(master?.project.id ?? '', !!master)
   const fieldId = useId()
+  const attach = useAttachments()
 
   useEffect(() => {
     const back = (e: KeyboardEvent) => {
@@ -41,16 +43,28 @@ export function ProjectPage({ name, onBack, onOpenSession }: {
     if (sending) return
     setSending(true)
     setNote(null)
-    const out = await reachMaster(name, prompt)
+    // What it is told: the words, then where the files are (a browser never
+    // has a file's path, so tare saved each one and says where).
+    const sent = attach.files.map(f => f.id)
+    const told = prompt
+      ? [prompt, attach.files.length ? `Attached (read these files):\n${attach.files.map(f => `- ${f.path}`).join('\n')}` : ''].filter(Boolean).join('\n\n')
+      : undefined
+    const out = await reachMaster(name, told)
     setSending(false)
     if (out.ok) {
-      if (prompt) { setText(''); setNote({ text: `Told ${name}'s orchestrator.`, failed: false }) }
+      if (prompt) { setText(''); attach.clear(sent); setNote({ text: `Told ${name}'s orchestrator.`, failed: false }) }
     } else {
       setNote({ text: out.detail || `Couldn't reach ${name}'s orchestrator.`, failed: true })
     }
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (attach.adding > 0) return
+    // Files with nothing said: there is nothing to tell it to do with them.
+    if (!text.trim() && attach.files.length > 0) {
+      setNote({ text: `Say what ${name}'s orchestrator should do with the file${attach.files.length === 1 ? '' : 's'}.`, failed: true })
+      return
+    }
     const prompt = text.trim()
     if (prompt) void say(prompt)
   }
@@ -60,7 +74,8 @@ export function ProjectPage({ name, onBack, onOpenSession }: {
   )
 
   return (
-    <div className="tare-chrome h-full flex flex-col" style={{ background: IOS.ground, color: IOS.text }}>
+    // A file dropped anywhere on the page is attached, not opened in its place.
+    <div className="tare-chrome h-full flex flex-col" style={{ background: IOS.ground, color: IOS.text }} {...attach.drop}>
       <div className="flex items-center gap-3 flex-shrink-0" style={{ padding: '14px 24px 12px', borderBottom: `1px solid ${IOS.separator}` }}>
         <button className="ios-link flex items-center gap-1" onClick={onBack} title="Back to Now (Esc)">
           <Chevron left /> Now
@@ -86,19 +101,22 @@ export function ProjectPage({ name, onBack, onOpenSession }: {
 
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="mx-auto flex flex-col" style={{ maxWidth: 760, padding: '8px 28px 40px' }}>
-          <form onSubmit={submit} className="flex gap-2" style={{ marginTop: 22 }}>
+          <div style={{ marginTop: 14 }}><AttachTray attach={attach} /></div>
+          <form onSubmit={submit} className="flex items-center gap-2" style={{ marginTop: 8 }}>
             <label htmlFor={fieldId} className="sr-only">Tell {name}'s orchestrator</label>
+            <AttachButton attach={attach} disabled={sending} />
             <input
               id={fieldId}
               value={text}
               onChange={e => setText(e.target.value)}
+              onPaste={attach.onPaste}
               placeholder={`Tell ${name}'s orchestrator…`}
               disabled={sending}
               className="flex-1 min-w-0"
               style={{ height: 36, borderRadius: 10, border: 'none', outline: 'none', padding: '0 12px', fontSize: 13.5, background: IOS.surface, color: IOS.text }}
             />
             <button className="ios-button ios-primary" style={{ height: 36, padding: '0 16px' }}
-              disabled={sending || !text.trim()} type="submit">
+              disabled={sending || attach.adding > 0 || !text.trim()} type="submit">
               {sending && text ? 'Sending…' : 'Send'}
             </button>
           </form>
