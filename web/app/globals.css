@@ -245,3 +245,8 @@
 .tare-select:hover { background: rgba(100, 200, 255, 0.07); }
 .tare-select:focus-visible { outline: 2px solid #66ccff; outline-offset: -2px; }
 .tare-composer:focus-within { border-color: rgba(102, 204, 255, 0.45) !important; }
+
+/* The console is an app shell: every panel scrolls itself, and the page
+   never does. Without this a few pixels of overflow anywhere put a
+   scrollbar along the bottom of the window. */
+html, body, #root { overflow: hidden; overscroll-behavior: none; }
