@@ -202,12 +202,23 @@ fn read_waiting(agent: &ureq::Agent) -> Option<BTreeMap<String, Session>> {
     )
 }
 
+/// Where uv installs tare. A login shell can find another `tare` first: on
+/// this Mac an old one in /opt/homebrew/bin, which has no `up` at all.
+const TARE_PLACES: &[&str] = &[".local/bin/tare"];
+
 /// Run `tare up` through a login shell, so it gets the PATH (uv, node) the
 /// user's terminal has; an app launched from Finder has almost none.
 #[tauri::command]
 fn start_tare() -> Result<(), String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let tare = TARE_PLACES
+        .iter()
+        .map(|place| std::path::Path::new(&home).join(place))
+        .find(|path| path.is_file())
+        .map(|path| format!("'{}'", path.display().to_string().replace('\'', "'\\''")))
+        .unwrap_or_else(|| "tare".to_string());
     let mut child = Command::new("/bin/zsh")
-        .args(["-lc", "tare up"])
+        .args(["-lc", &format!("{tare} up --no-open")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
