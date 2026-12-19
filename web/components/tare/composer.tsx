@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { COLORS } from '@/lib/colors'
+import { IOS } from '@/lib/ios'
 import { TYPE } from '@/lib/type'
 import { submitPrompt } from '@/hooks/use-routing'
 import { loadProjects, type ProjectChoice, type PromptOutcome, type PromptRequest } from '@/lib/routing/api'
@@ -9,7 +10,7 @@ import { chooseDirectory, openTerm, termStore, uploadFile, type TermPlace } from
 import { describeRoute } from '@/lib/routing/route-path'
 import { routingStore } from '@/lib/routing/store'
 import { showRouting } from '@/lib/tare-bus'
-import { AUTONOMY, WAITING_COLOR, autonomyNotes, autonomyStore, setAutonomy, waitingOnYou, type AutonomyLevel } from '@/lib/autonomy'
+import { AUTONOMY, autonomyNotes, autonomyStore, setAutonomy, type AutonomyLevel } from '@/lib/autonomy'
 import { TONE_COLOR } from '../agent-visualizer/routing/route-detail'
 
 /**
@@ -204,13 +205,12 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const dialTitle = !autonomy ? 'Autonomy needs a newer tare: update it and run `tare up` again.'
     : !autonomy.available ? autonomy.detail
     : [`Autonomy ${dial.label}, for every Claude Code tab. ${dial.means}`, ...autonomyNotes(autonomy)].join('\n')
-  const waiting = waitingOnYou(autonomy)
   const folderName = folder.replace(/\/+$/, '').split('/').pop() || folder
 
   return (
     <div
       className="tare-chrome flex-shrink-0"
-      style={{ borderTop: `1px solid ${COLORS.holoBorder08}`, background: COLORS.toolbarBg }}
+      style={{ borderTop: `1px solid ${IOS.separator}`, background: IOS.ground }}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
       onDrop={e => {
         if (!e.dataTransfer.files.length) return
@@ -225,21 +225,6 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
           </div>
         )}
 
-        {waiting.length > 0 && (
-          <div role="status" className={`${TYPE.small} flex items-center gap-2 px-1 truncate`} style={{ color: COLORS.textMuted }}>
-            <span style={{ color: WAITING_COLOR }}>● waiting on you</span>
-            {waiting.map(s => (
-              <button
-                key={s.session_id}
-                onClick={() => { if (s.term_id) termStore.activate(s.term_id) }}
-                title={s.why ? `${s.why}\n\nOpen this tab.` : 'It stopped and the next move is yours. Open this tab.'}
-                style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: COLORS.textPrimary }}
-              >
-                {s.title}
-              </button>
-            ))}
-          </div>
-        )}
 
         {(files.length > 0 || adding > 0) && (
           <div className="flex flex-wrap items-center gap-1.5 px-1">
@@ -254,14 +239,14 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
                 <button
                   onClick={() => setFiles(held => held.filter(f => f.path !== file.path))}
                   aria-label={`remove ${file.name}`}
-                  style={{ background: 'transparent', border: 'none', padding: 0, color: COLORS.textMuted, cursor: 'pointer' }}
+                  style={{ background: 'transparent', border: 'none', padding: 0, color: IOS.secondaryText, cursor: 'pointer' }}
                 >
                   ✕
                 </button>
               </span>
             ))}
             {adding > 0 && (
-              <span className={TYPE.micro} style={{ color: COLORS.textMuted }}>
+              <span className={TYPE.micro} style={{ color: IOS.secondaryText }}>
                 adding {adding} file{adding === 1 ? '' : 's'}…
               </span>
             )}
@@ -285,7 +270,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
             width. */}
         <div
           className="tare-composer flex flex-col rounded-[10px]"
-          style={{ background: COLORS.holoBg05, border: `1px solid ${armed ? dial.color : COLORS.holoBorder12}` }}
+          style={{ background: IOS.surface, border: `1px solid ${armed ? dial.color + '66' : 'transparent'}`, borderRadius: 18 }}
         >
           <textarea
             id={inputId}
@@ -317,7 +302,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
             className="text-[14px] px-3 pt-2.5 pb-1"
             style={{
               resize: 'none', minWidth: 0, background: 'transparent', border: 'none',
-              color: COLORS.textPrimary, outline: 'none', fontFamily: 'inherit', lineHeight: 1.45,
+              color: IOS.text, outline: 'none', fontFamily: 'inherit', lineHeight: 1.45,
             }}
           />
           <input
@@ -332,7 +317,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               aria-label="Attach files"
               title="Add files or images to the message. You can also paste or drop them here."
               className="tare-tool flex items-center justify-center flex-shrink-0"
-              style={{ width: 28, height: 26, color: COLORS.textMuted }}
+              style={{ width: 28, height: 26, color: IOS.secondaryText }}
             >
               <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
                 <path d="M13 7.5 8.2 12.3a3.2 3.2 0 0 1-4.5-4.5l5-5a2.1 2.1 0 0 1 3 3l-5 5a1 1 0 0 1-1.5-1.5L9.8 4.7" />
@@ -346,7 +331,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               aria-label="Project"
               title={target === CHOSEN ? folder : 'Where the conversation starts. Leave it on Auto and tare picks.'}
               className="tare-select text-[12.5px] flex-shrink-0"
-              style={{ color: target ? COLORS.holoBright : COLORS.textDim, maxWidth: 200 }}
+              style={{ color: target ? IOS.accent : IOS.secondaryText, maxWidth: 200 }}
             >
               <option value="">Project: Auto</option>
               {folder && <option value={CHOSEN}>{folderName} (folder)</option>}
@@ -374,7 +359,7 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               title={dialTitle}
               className="tare-select text-[12.5px] flex-shrink-0"
               style={{
-                background: armed ? dial.tint : undefined, color: armed ? dial.color : COLORS.textDim,
+                background: armed ? dial.tint : undefined, color: armed ? dial.color : IOS.secondaryText,
                 fontWeight: armed ? 600 : 400,
               }}
             >
@@ -395,13 +380,13 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
                 height: 26,
                 background: launch ? undefined : 'rgba(255, 170, 51, 0.14)',
                 borderColor: launch ? undefined : COLORS.waiting_permission,
-                color: launch ? COLORS.textDim : COLORS.waiting_permission,
+                color: launch ? IOS.secondaryText : COLORS.waiting_permission,
               }}
             >
               Route only
             </button>
             <span className="flex-1" />
-            <span className="text-[11.5px] hidden sm:inline" style={{ color: COLORS.textFaintest }}>
+            <span className="text-[11.5px] hidden sm:inline" style={{ color: IOS.tertiaryText }}>
               {launch || target === CHOSEN ? '↵ send' : '↵ route'} · ⇧↵ new line
             </span>
             <button
@@ -413,8 +398,8 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               className="flex items-center justify-center flex-shrink-0"
               style={{
                 width: 28, height: 28, borderRadius: 14, border: 'none',
-                background: idle ? COLORS.holoBg10 : COLORS.holoBase,
-                color: idle ? COLORS.textFaintest : COLORS.void,
+                background: idle ? IOS.surfaceSecondary : IOS.accent,
+                color: idle ? IOS.tertiaryText : IOS.onAccent,
                 cursor: 'default', transition: 'background 120ms',
               }}
             >
@@ -461,7 +446,7 @@ function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
     color = outcome.state === 'declined' ? COLORS.error : TONE_COLOR[path.tone]
   } else {
     headline = 'tare accepted the prompt and returned no route.'
-    color = COLORS.textDim
+    color = IOS.secondaryText
   }
   headline = headline.charAt(0).toUpperCase() + headline.slice(1)
 
@@ -477,7 +462,7 @@ function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
     <div role="status" className={`${TYPE.small} flex flex-col gap-1.5 px-1`}>
       <div className="flex items-baseline gap-3">
         <span className="flex-shrink-0" style={{ color }}>{headline}</span>
-        <span className="flex-1 truncate" style={{ color: COLORS.textMuted, minWidth: 0 }} title={reason}>
+        <span className="flex-1 truncate" style={{ color: IOS.secondaryText, minWidth: 0 }} title={reason}>
           {reason}
         </span>
         {route && (
@@ -493,7 +478,7 @@ function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
           onClick={onDismiss}
           aria-label="dismiss the answer"
           className={`${TYPE.micro} flex-shrink-0`}
-          style={{ background: 'transparent', border: 'none', color: COLORS.textMuted, cursor: 'pointer' }}
+          style={{ background: 'transparent', border: 'none', color: IOS.secondaryText, cursor: 'pointer' }}
         >
           ✕
         </button>
@@ -503,7 +488,7 @@ function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
         <div className="flex flex-wrap items-center gap-1.5">
           {knowledge.length > 0 && (
             <>
-              <span className={TYPE.micro} style={{ color: COLORS.textMuted }}>using what you saved</span>
+              <span className={TYPE.micro} style={{ color: IOS.secondaryText }}>using what you saved</span>
               {knowledge.map(k => (
                 <span
                   key={k.name}
@@ -521,7 +506,7 @@ function Answer({ outcome, launch, onDismiss, onTarget, onReveal }: {
               which the router does not second-guess. */}
           {ambiguous && route && (
             <>
-              <span className={TYPE.micro} style={{ color: COLORS.textMuted }}>
+              <span className={TYPE.micro} style={{ color: IOS.secondaryText }}>
                 which project?
               </span>
               {route.candidates.map(candidate => (

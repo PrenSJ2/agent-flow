@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AgentVisualizer } from '../agent-visualizer'
-import { COLORS } from '@/lib/colors'
 import { SkillsPage } from './skills-page'
 import { MemoryPage } from './memory-page'
 import { SessionsPage } from './sessions-page'
@@ -13,8 +12,11 @@ import { autonomyStore } from '@/lib/autonomy'
 import { useRoutesPolling } from '@/hooks/use-routing'
 import { commandForKey, isMacApp, onMenu, type MenuCommand } from '@/lib/mac'
 import { Sidebar, type View } from './sidebar'
+import { NowPage } from './now-page'
+import { SessionPage } from './session-page'
+import { IOS } from '@/lib/ios'
 
-const TITLES: Record<View, string> = { agents: 'Agents', sessions: 'Sessions', skills: 'Skills', memory: 'Memory' }
+const TITLES: Record<View, string> = { now: 'Now', agents: 'Map', sessions: 'Sessions', skills: 'Skills', memory: 'Memory' }
 
 /**
  * Top-level view switch.
@@ -36,8 +38,24 @@ const TITLES: Record<View, string> = { agents: 'Agents', sessions: 'Sessions', s
  * capability graph.
  */
 export function TareShell() {
-  const [view, setView] = useState<View>('agents')
-  const showCanvas = useCallback(() => setView('agents'), [])
+  // Now is home, as on the iPhone; the window opens where it was left.
+  const [view, setViewState] = useState<View>('now')
+  // The session open over Now, as the iPhone pushes one onto its stack.
+  const [session, setSession] = useState<string | null>(null)
+  useEffect(() => {
+    const saved = window.localStorage.getItem('tare.view') as View | null
+    if (saved && saved in TITLES) setViewState(saved)
+  }, [])
+  const setView = useCallback((next: View) => {
+    setViewState(next)
+    setSession(null)
+    try { window.localStorage.setItem('tare.view', next) } catch { /* private mode */ }
+  }, [])
+  const openSession = useCallback((id: string) => {
+    setViewState('now')
+    setSession(id)
+  }, [])
+  const showCanvas = useCallback(() => setView('agents'), [setView])
   // Routes are kept current whatever tab is showing: the prompt bar can send
   // from any of them, and the canvas should already know when it is returned to.
   useRoutesPolling(true)
@@ -111,6 +129,7 @@ export function TareShell() {
   useEffect(() => {
     const run = (command: MenuCommand) => {
       switch (command) {
+        case 'view:now': setView('now'); break
         case 'view:agents': setView('agents'); break
         case 'view:sessions': setView('sessions'); break
         case 'view:skills': setView('skills'); break
@@ -132,6 +151,8 @@ export function TareShell() {
       if (termStore.get().terms.some(t => t.id === id)) termStore.activate(id)
     }
     window.addEventListener('tare:open-term', openTerm)
+    const openSessionEvent = (e: Event) => openSession((e as CustomEvent<string>).detail)
+    window.addEventListener('tare:open-session', openSessionEvent)
     const onKey = (e: KeyboardEvent) => {
       const command = commandForKey(e)
       // In the app the menu bar has these keys; handling them here as well
@@ -145,13 +166,14 @@ export function TareShell() {
     return () => {
       offMenu()
       window.removeEventListener('tare:open-term', openTerm)
+      window.removeEventListener('tare:open-session', openSessionEvent)
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [mac, toggleSidebar])
+  }, [mac, toggleSidebar, setView, openSession])
 
   return (
-    <div className="w-full h-full flex overflow-hidden" style={{ background: COLORS.void }}>
-      {sidebar && <Sidebar view={view} onView={setView} inset={mac} />}
+    <div className="w-full h-full flex overflow-hidden" style={{ background: IOS.ground }}>
+      {sidebar && <Sidebar view={view} onView={setView} inset={mac} openSession={session} onOpenSession={openSession} />}
       <div className="flex-1 min-w-0 flex flex-col">
       {/* The toolbar. In the Mac app it is the title bar too: it drags the
           window, and with the sidebar hidden it leaves the traffic lights
@@ -162,14 +184,14 @@ export function TareShell() {
         style={{
           height: mac ? 52 : 40,
           paddingLeft: mac && !sidebar ? 84 : 12,
-          background: COLORS.toolbarBg,
-          borderBottom: `1px solid ${COLORS.holoBorder08}`,
+          background: IOS.ground,
+          borderBottom: `1px solid ${IOS.separator}`,
         }}
       >
         <button
           onClick={toggleSidebar}
           className="tare-tool flex items-center justify-center"
-          style={{ width: 28, height: 26, color: COLORS.textMuted }}
+          style={{ width: 28, height: 26, color: IOS.secondaryText }}
           aria-label={sidebar ? 'Hide the sidebar' : 'Show the sidebar'}
           title={`${sidebar ? 'Hide' : 'Show'} the sidebar (⌘\\)`}
         >
@@ -177,7 +199,7 @@ export function TareShell() {
             <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M6 2.8v10.4" />
           </svg>
         </button>
-        <h1 data-tauri-drag-region className="text-[13px] font-semibold m-0" style={{ color: COLORS.textPrimary }}>
+        <h1 data-tauri-drag-region className="text-[13px] font-semibold m-0" style={{ color: IOS.text }}>
           {TITLES[view]}
         </h1>
         <span data-tauri-drag-region className="flex-1 self-stretch" />
@@ -186,16 +208,16 @@ export function TareShell() {
             onClick={() => termStore.setOpen(!terminals.open)}
             aria-pressed={terminals.open}
             className="tare-tool flex items-center gap-2 px-2 text-[12.5px]"
-            style={{ height: 26, color: terminals.open ? COLORS.textPrimary : COLORS.textDim }}
+            style={{ height: 26, color: terminals.open ? IOS.text : IOS.secondaryText }}
             title="The Claude Code sessions you have open here (⌘J)"
           >
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.3">
               <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M10 2.8v10.4" />
             </svg>
             Claude Code
-            <span style={{ color: COLORS.textMuted }}>{terminals.terms.length}</span>
-            {working > 0 && <span style={{ color: COLORS.tool_calling }}>· {working} working</span>}
-            {ready > 0 && <span style={{ color: COLORS.complete }}>· {ready} ready</span>}
+            <span style={{ color: IOS.tertiaryText }}>{terminals.terms.length}</span>
+            {working > 0 && <span style={{ color: IOS.accent }}>· {working} working</span>}
+            {ready > 0 && <span style={{ color: IOS.needsYou }}>· {ready} ready</span>}
           </button>
         )}
       </div>
@@ -210,6 +232,8 @@ export function TareShell() {
           <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
             <AgentVisualizer />
           </div>
+          {view === 'now' && !session && <NowPage onOpen={openSession} onMap={showCanvas} />}
+          {view === 'now' && session && <SessionPage id={session} onBack={() => setSession(null)} />}
           {view === 'sessions' && <SessionsPage />}
           {view === 'skills' && <SkillsPage />}
           {view === 'memory' && <MemoryPage />}

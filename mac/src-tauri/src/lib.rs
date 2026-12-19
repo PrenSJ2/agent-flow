@@ -42,10 +42,11 @@ const MARK_PAGE: &str = "window.__TARE_MAC__ = true;";
 
 /// Menu bar commands the page carries out: (id, label, shortcut).
 const PAGE_COMMANDS: &[(&str, &str, &str)] = &[
-    ("view:agents", "Agents", "CmdOrCtrl+1"),
-    ("view:sessions", "Sessions", "CmdOrCtrl+2"),
-    ("view:skills", "Skills", "CmdOrCtrl+3"),
-    ("view:memory", "Memory", "CmdOrCtrl+4"),
+    ("view:now", "Now", "CmdOrCtrl+1"),
+    ("view:agents", "Map", "CmdOrCtrl+2"),
+    ("view:sessions", "Sessions", "CmdOrCtrl+3"),
+    ("view:skills", "Skills", "CmdOrCtrl+4"),
+    ("view:memory", "Memory", "CmdOrCtrl+5"),
     ("toggle:sidebar", "Show or Hide Sidebar", "CmdOrCtrl+\\"),
     ("toggle:dock", "Show or Hide Claude Code", "CmdOrCtrl+J"),
     ("focus:prompt", "Ask tare…", "CmdOrCtrl+K"),
@@ -94,7 +95,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     ])?;
     let mut view_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     for (index, (id, label, keys)) in PAGE_COMMANDS.iter().enumerate() {
-        if index == 4 || index == 6 {
+        if index == 5 || index == 7 {
             view_items.push(Box::new(PredefinedMenuItem::separator(app)?));
         }
         view_items.push(Box::new(MenuItem::with_id(app, *id, *label, true, Some(*keys))?));
@@ -132,9 +133,6 @@ struct Session {
     project: Option<String>,
     #[serde(default)]
     title: Option<String>,
-    /// The console tab the session runs in, when it has one.
-    #[serde(default)]
-    terminal_id: Option<String>,
 }
 
 impl Session {
@@ -385,15 +383,12 @@ fn show_count(app: &AppHandle, tracker: &Tracker) {
 /// Show the window on the session's own Claude Code tab, when it has one.
 fn open_session(app: &AppHandle, session_id: &str) {
     show_main(app);
-    let terminal = {
-        let state = app.state::<Waiting>();
-        let tracker = state.0.lock().expect("waiting lock");
-        tracker.now.as_ref().and_then(|now| now.get(session_id)).and_then(|s| s.terminal_id.clone())
-    };
-    if let (Some(terminal), Some(window)) = (terminal, app.get_webview_window(MAIN)) {
+    // The page opens the session itself, as the iPhone does: what it said
+    // and a way to answer. Its terminal is a click away from there.
+    if let Some(window) = app.get_webview_window(MAIN) {
         let script = format!(
-            "window.dispatchEvent(new CustomEvent('tare:open-term', {{ detail: {} }}))",
-            serde_json::to_string(&terminal).unwrap_or_default()
+            "window.dispatchEvent(new CustomEvent('tare:open-session', {{ detail: {} }}))",
+            serde_json::to_string(session_id).unwrap_or_default()
         );
         let _ = window.eval(script);
     }

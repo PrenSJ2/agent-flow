@@ -9,7 +9,7 @@
  */
 
 export type MenuCommand =
-  | 'view:agents' | 'view:sessions' | 'view:skills' | 'view:memory'
+  | 'view:now' | 'view:agents' | 'view:sessions' | 'view:skills' | 'view:memory'
   | 'toggle:sidebar' | 'toggle:dock' | 'focus:prompt'
 
 declare global {
@@ -34,10 +34,11 @@ export function commandForKey(e: KeyboardEvent): MenuCommand | null {
     return null
   }
   switch (e.key.toLowerCase()) {
-    case '1': return 'view:agents'
-    case '2': return 'view:sessions'
-    case '3': return 'view:skills'
-    case '4': return 'view:memory'
+    case '1': return 'view:now'
+    case '2': return 'view:agents'
+    case '3': return 'view:sessions'
+    case '4': return 'view:skills'
+    case '5': return 'view:memory'
     case 'j': return 'toggle:dock'
     case 'k': return 'focus:prompt'
     case '\\': return 'toggle:sidebar'
