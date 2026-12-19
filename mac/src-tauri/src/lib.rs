@@ -26,6 +26,7 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, LogicalPosition, Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 
 const CONSOLE: &str = "http://127.0.0.1:3939/";
 const CONSOLE_ADDR: &str = "127.0.0.1:3939";
@@ -238,7 +239,51 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// The window's size, in points, from the last run.
+///
+/// Not left to the window-state plugin: it saves pixels, and restores them
+/// before the window is back on its screen. Saved on a 1x external display
+/// and restored on the 2x built-in one, the window came back half the size,
+/// and every terminal in it was resized to match.
+const SIZE_FILE: &str = "window-size.json";
+const DEFAULT_SIZE: (f64, f64) = (1440.0, 900.0);
+const MIN_SIZE: (f64, f64) = (720.0, 480.0);
+
+fn size_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_config_dir().ok().map(|dir| dir.join(SIZE_FILE))
+}
+
+fn saved_size(app: &AppHandle) -> (f64, f64) {
+    let read = size_path(app)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| Some((value.get("width")?.as_f64()?, value.get("height")?.as_f64()?)));
+    match read {
+        Some((width, height)) if width >= MIN_SIZE.0 && height >= MIN_SIZE.1 => (width, height),
+        _ => DEFAULT_SIZE,
+    }
+}
+
+fn save_size(window: &tauri::Window) {
+    if window.is_fullscreen().unwrap_or(false) || window.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else { return };
+    let logical = size.to_logical::<f64>(scale);
+    if logical.width < MIN_SIZE.0 || logical.height < MIN_SIZE.1 {
+        return;
+    }
+    if let Some(path) = size_path(window.app_handle()) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let body = serde_json::json!({ "width": logical.width.round(), "height": logical.height.round() });
+        let _ = std::fs::write(path, body.to_string());
+    }
+}
+
 fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let (width, height) = saved_size(app);
     let start = if console_up() {
         WebviewUrl::External(CONSOLE.parse().expect("a valid url"))
     } else {
@@ -248,8 +293,8 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let popup_opener = app.clone();
     WebviewWindowBuilder::new(app, MAIN, start)
         .title("tare")
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(720.0, 480.0)
+        .inner_size(width, height)
+        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .background_color(tauri::window::Color(11, 16, 32, 255))
         // The page's toolbar is the title bar: the traffic lights sit in its
         // corner, and the page marks where it can be dragged.
@@ -437,10 +482,21 @@ fn watch(app: AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Position, maximised and full screen from the plugin; the size is
+        // kept here (see `saved_size`).
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() & !StateFlags::SIZE)
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Waiting(Mutex::new(Tracker::default())))
+        .on_window_event(|window, event| {
+            if window.label() == MAIN && matches!(event, WindowEvent::Resized(_)) {
+                save_size(window);
+            }
+        })
         .invoke_handler(tauri::generate_handler![start_tare])
         .menu(app_menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
