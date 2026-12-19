@@ -199,7 +199,6 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
   const text = prompt.trim()
   const submit = () => send(text, target)
   const idle = sending || adding > 0 || (!text && !target && files.length === 0)
-  const accent = launch ? COLORS.holoBase : COLORS.textMuted
   const dial = AUTONOMY[autonomy?.level ?? 'normal']
   const armed = autonomy !== null && autonomy.level !== 'normal'
   const dialTitle = !autonomy ? 'Autonomy needs a newer tare: update it and run `tare up` again.'
@@ -210,8 +209,8 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
 
   return (
     <div
-      className="flex-shrink-0 font-mono"
-      style={{ borderTop: `1px solid ${COLORS.holoBg10}`, background: COLORS.panelBg }}
+      className="tare-chrome flex-shrink-0"
+      style={{ borderTop: `1px solid ${COLORS.holoBorder08}`, background: COLORS.toolbarBg }}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
       onDrop={e => {
         if (!e.dataTransfer.files.length) return
@@ -281,44 +280,13 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
           />
         )}
 
+        {/* One field, as a Mac app's message box: what you write on top, and
+            under it where it goes and how, so the row never runs out of
+            width. */}
         <div
-          className="tare-composer flex items-end gap-2 rounded-md px-2 py-1.5"
+          className="tare-composer flex flex-col rounded-[10px]"
           style={{ background: COLORS.holoBg05, border: `1px solid ${armed ? dial.color : COLORS.holoBorder12}` }}
         >
-          <select
-            value={target}
-            onChange={e => void pick(e.target.value)}
-            onFocus={refreshProjects}
-            disabled={sending}
-            aria-label="Project"
-            title={target === CHOSEN ? folder : 'Where the conversation starts. Leave it on auto and tare picks.'}
-            className={`${TYPE.small} px-1.5 py-1 rounded flex-shrink-0`}
-            style={{
-              background: 'transparent', color: target ? COLORS.holoBright : COLORS.textMuted,
-              border: `1px solid ${COLORS.holoBg10}`, maxWidth: 190, cursor: 'pointer',
-            }}
-          >
-            <option value="">auto: tare picks</option>
-            {folder && <option value={CHOSEN}>{folderName} (folder)</option>}
-            <option value={CHOOSE}>other: choose a folder…</option>
-            {projects.some(p => p.live_sessions) && (
-              <optgroup label="Open now">
-                {projects.filter(p => p.live_sessions).map(project => (
-                  <option key={project.name} value={project.name}>
-                    {project.name} ({project.live_sessions} open)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="Projects">
-              {projects.filter(p => !p.live_sessions).map(project => (
-                <option key={project.name} value={project.name}>{project.name}</option>
-              ))}
-            </optgroup>
-          </select>
-          <label htmlFor={inputId} className={`${TYPE.body} pb-1 select-none`} style={{ color: accent }} aria-label="Prompt for tare">
-            ›
-          </label>
           <textarea
             id={inputId}
             ref={inputRef}
@@ -341,76 +309,124 @@ export function Composer({ onShowCanvas }: { onShowCanvas: () => void }) {
               e.preventDefault()
               void attach(pasted)
             }}
+            aria-label="Prompt for tare"
             placeholder={target
-              ? 'Say what you want, or press Enter to just open it'
-              : 'Say what you want; tare picks the project'}
-            title="Enter sends, Shift+Enter breaks the line. Cmd+K or / comes here from anywhere."
-            className={`${TYPE.body} flex-1 py-1`}
+              ? 'Say what you want, or press Return to just open it'
+              : 'Ask tare anything — it picks the project'}
+            title="Return sends, Shift-Return breaks the line. ⌘K comes here from anywhere."
+            className="text-[14px] px-3 pt-2.5 pb-1"
             style={{
               resize: 'none', minWidth: 0, background: 'transparent', border: 'none',
-              color: COLORS.textPrimary, outline: 'none',
+              color: COLORS.textPrimary, outline: 'none', fontFamily: 'inherit', lineHeight: 1.45,
             }}
           />
           <input
             ref={fileRef} type="file" multiple hidden
             onChange={e => { void attach([...(e.target.files ?? [])]); e.target.value = '' }}
           />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={sending}
-            title="Add files or images to the message. You can also paste or drop them here."
-            className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
-            style={{ background: 'transparent', border: `1px solid ${COLORS.holoBg10}`, color: COLORS.textMuted, cursor: 'pointer' }}
-          >
-            attach
-          </button>
-          <select
-            value={autonomy?.level ?? 'normal'}
-            onChange={e => void turnAutonomy(e.target.value as AutonomyLevel)}
-            disabled={!autonomy?.available}
-            aria-label="Autonomy"
-            title={dialTitle}
-            className={`${TYPE.small} px-1.5 py-1 rounded flex-shrink-0`}
-            style={{
-              background: dial.tint, color: dial.color, border: `1px solid ${armed ? dial.color : COLORS.holoBg10}`,
-              cursor: autonomy?.available ? 'pointer' : 'not-allowed', fontWeight: armed ? 600 : 400,
-            }}
-          >
-            <option value="normal">autonomy: off</option>
-            <option value="medium">autonomy: medium</option>
-            <option value="high">autonomy: high</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => setLaunch(!launch)}
-            aria-pressed={!launch}
-            disabled={sending}
-            title={launch
-              ? 'Sending opens Claude Code in the project. Click to only see where a prompt would go.'
-              : 'Route only: shows where the prompt would go and starts nothing. Click to open sessions again.'}
-            className={`${TYPE.small} px-2 py-1 rounded flex-shrink-0`}
-            style={{
-              background: launch ? 'transparent' : 'rgba(255, 170, 51, 0.14)',
-              border: `1px solid ${launch ? COLORS.holoBg10 : COLORS.waiting_permission}`,
-              color: launch ? COLORS.textMuted : COLORS.waiting_permission,
-              cursor: 'pointer',
-            }}
-          >
-            {launch ? 'route only: off' : 'route only: on'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={idle}
-            className={`${TYPE.small} px-3 py-1 rounded flex-shrink-0`}
-            style={{
-              background: COLORS.playBtnBg, border: `1px solid ${COLORS.playBtnBorder}`,
-              color: COLORS.holoBright, cursor: idle ? 'default' : 'pointer', opacity: idle ? 0.5 : 1,
-            }}
-          >
-            {sending ? 'opening…' : !text && target ? 'open ↵' : launch || target === CHOSEN ? 'send ↵' : 'route ↵'}
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1.5">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={sending}
+              aria-label="Attach files"
+              title="Add files or images to the message. You can also paste or drop them here."
+              className="tare-tool flex items-center justify-center flex-shrink-0"
+              style={{ width: 28, height: 26, color: COLORS.textMuted }}
+            >
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+                <path d="M13 7.5 8.2 12.3a3.2 3.2 0 0 1-4.5-4.5l5-5a2.1 2.1 0 0 1 3 3l-5 5a1 1 0 0 1-1.5-1.5L9.8 4.7" />
+              </svg>
+            </button>
+            <select
+              value={target}
+              onChange={e => void pick(e.target.value)}
+              onFocus={refreshProjects}
+              disabled={sending}
+              aria-label="Project"
+              title={target === CHOSEN ? folder : 'Where the conversation starts. Leave it on Auto and tare picks.'}
+              className="tare-select text-[12.5px] flex-shrink-0"
+              style={{ color: target ? COLORS.holoBright : COLORS.textDim, maxWidth: 200 }}
+            >
+              <option value="">Project: Auto</option>
+              {folder && <option value={CHOSEN}>{folderName} (folder)</option>}
+              <option value={CHOOSE}>Choose a folder…</option>
+              {projects.some(p => p.live_sessions) && (
+                <optgroup label="Open now">
+                  {projects.filter(p => p.live_sessions).map(project => (
+                    <option key={project.name} value={project.name}>
+                      {project.name} ({project.live_sessions} open)
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Projects">
+                {projects.filter(p => !p.live_sessions).map(project => (
+                  <option key={project.name} value={project.name}>{project.name}</option>
+                ))}
+              </optgroup>
+            </select>
+            <select
+              value={autonomy?.level ?? 'normal'}
+              onChange={e => void turnAutonomy(e.target.value as AutonomyLevel)}
+              disabled={!autonomy?.available}
+              aria-label="Autonomy"
+              title={dialTitle}
+              className="tare-select text-[12.5px] flex-shrink-0"
+              style={{
+                background: armed ? dial.tint : undefined, color: armed ? dial.color : COLORS.textDim,
+                fontWeight: armed ? 600 : 400,
+              }}
+            >
+              <option value="normal">Autonomy: Off</option>
+              <option value="medium">Autonomy: Medium</option>
+              <option value="high">Autonomy: High</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setLaunch(!launch)}
+              aria-pressed={!launch}
+              disabled={sending}
+              title={launch
+                ? 'Sending opens Claude Code in the project. Click to only see where a prompt would go.'
+                : 'Route only: shows where the prompt would go and starts nothing. Click to open sessions again.'}
+              className="tare-tool text-[12.5px] px-2 flex-shrink-0"
+              style={{
+                height: 26,
+                background: launch ? undefined : 'rgba(255, 170, 51, 0.14)',
+                borderColor: launch ? undefined : COLORS.waiting_permission,
+                color: launch ? COLORS.textDim : COLORS.waiting_permission,
+              }}
+            >
+              Route only
+            </button>
+            <span className="flex-1" />
+            <span className="text-[11.5px] hidden sm:inline" style={{ color: COLORS.textFaintest }}>
+              {launch || target === CHOSEN ? '↵ send' : '↵ route'} · ⇧↵ new line
+            </span>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={idle}
+              aria-label={sending ? 'Opening' : !text && target ? 'Open' : launch || target === CHOSEN ? 'Send' : 'Route'}
+              title={!text && target ? 'Open a session in the project' : launch || target === CHOSEN ? 'Send (Return)' : 'Route (Return)'}
+              className="flex items-center justify-center flex-shrink-0"
+              style={{
+                width: 28, height: 28, borderRadius: 14, border: 'none',
+                background: idle ? COLORS.holoBg10 : COLORS.holoBase,
+                color: idle ? COLORS.textFaintest : COLORS.void,
+                cursor: 'default', transition: 'background 120ms',
+              }}
+            >
+              {sending
+                ? <span className="tare-pulse" style={{ width: 8, height: 8, borderRadius: 4, background: 'currentColor' }} />
+                : (
+                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" />
+                  </svg>
+                )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
