@@ -10,6 +10,7 @@ import {
   findDiscoveryAt as findDiscoveryAtPure,
 } from '@/components/agent-visualizer/canvas/index'
 import type { Transform } from './use-canvas-camera'
+import { approachTitleAt } from '@/lib/routing/approach'
 import { routingStore } from '@/lib/routing/store'
 
 interface InteractionCallbacks {
@@ -103,6 +104,10 @@ export function useCanvasInteraction({
     // A session without an agent lights up under the pointer like one with.
     if (hoveredId) routingStore.hover(NaN, NaN)
     else routingStore.hover(pos.x, pos.y)
+    // The approach badges' reasons, as the canvas's own tooltip.
+    const tip = approachTitleAt(pos.x, pos.y)
+    const target = e.currentTarget as HTMLElement
+    if (target.title !== tip) target.title = tip
     const dragging = isDraggingRef.current
     const dragTarget = dragTargetRef.current
     if (dragging && dragTarget) {

@@ -16,6 +16,9 @@ export interface TermInfo {
   cwd: string
   session_id: string
   alive: boolean
+  /** What tare keeps this tab as, when it is one of its own: `router`, or
+   *  `project:<name>` for a project's orchestrator. Empty for an ordinary tab. */
+  station: string
 }
 
 export interface TermSnapshot {
@@ -187,12 +190,21 @@ export function noteOutput(id: string): void {
 
 interface Answer { ok: boolean; detail: string; term: Record<string, unknown> | null }
 
-async function post(path: string, body: unknown): Promise<Answer> {
+// Keystrokes are sent one request after another, so a request with no limit
+// froze the console whenever one stalled. tare queues input and answers at
+// once; anything slower than this is a stalled connection. Only input and
+// resizes are limited: starting a session routes first and can take a while.
+const INPUT_TIMEOUT_MS = 10_000
+
+async function post(path: string, body: unknown, timeoutMs = 0): Promise<Answer> {
+  const abort = new AbortController()
+  const timer = timeoutMs ? setTimeout(() => abort.abort(), timeoutMs) : undefined
   try {
     const res = await fetch(`${CONSOLE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: abort.signal,
     })
     if (res.status === 404) return { ok: false, detail: 'This tare is older than the UI: update it and run `tare up` again.', term: null }
     if (!res.ok) return { ok: false, detail: `tare refused the request (HTTP ${res.status}).`, term: null }
@@ -203,7 +215,10 @@ async function post(path: string, body: unknown): Promise<Answer> {
       term: out.term && typeof out.term === 'object' ? out.term as Record<string, unknown> : null,
     }
   } catch {
+    if (abort.signal.aborted) return { ok: false, detail: 'tare did not answer in time; try again.', term: null }
     return { ok: false, detail: 'tare is not running. Start it with: tare up', term: null }
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -215,6 +230,7 @@ function asInfo(raw: Record<string, unknown> | null): TermInfo | null {
     cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
     session_id: typeof raw.session_id === 'string' ? raw.session_id : '',
     alive: raw.alive !== false,
+    station: typeof raw.station === 'string' ? raw.station : '',
   }
 }
 
@@ -226,7 +242,11 @@ export type TermPlace =
   /** tare's own sessions: the router, or a project's orchestrator. Each is
    *  one conversation, opened if it is not and told the prompt if it is. */
   | { station: 'router'; prompt?: string }
-  | { station: 'project'; project: string; prompt?: string }
+  | { station: 'project'; project: string; prompt?: string
+      /** Say it to the project's standing orchestrator. Without this a prompt
+       *  starts a worker session for it; with no prompt either way the
+       *  orchestrator is simply opened. */
+      orchestrator?: boolean }
 
 /** Start Claude Code and show it. Answers with why not, when it cannot. */
 export async function openTerm(place: TermPlace): Promise<{ ok: boolean; detail: string }> {
@@ -268,8 +288,12 @@ export async function closeTerm(id: string): Promise<void> {
   termStore.remove(id)
 }
 
-export const sendInput = (id: string, data: string) => post('/api/term/input', { id, data })
-export const sendResize = (id: string, cols: number, rows: number) => post('/api/term/resize', { id, cols, rows })
+export const sendInput = (id: string, data: string) => post('/api/term/input', { id, data }, INPUT_TIMEOUT_MS)
+// `redraw` makes the session draw itself again even when the size has not
+// changed: what a newly attached window is sent first is the session's past
+// output, drawn at past sizes, and played back at this one it is garbled.
+export const sendResize = (id: string, cols: number, rows: number, redraw = false) =>
+  post('/api/term/resize', redraw ? { id, cols, rows, redraw } : { id, cols, rows }, INPUT_TIMEOUT_MS)
 
 /** Save a pasted or dropped file where the session can read it; its path. */
 export async function uploadFile(file: File): Promise<{ path: string | null; detail: string }> {
@@ -346,7 +370,8 @@ export function mergeListed(
       ?? merged[merged.length - 1]?.id ?? null
   }
   const same = nextActive === active && merged.length === terms.length
-    && merged.every((t, i) => t.id === terms[i].id && t.alive === terms[i].alive && t.title === terms[i].title)
+    && merged.every((t, i) => t.id === terms[i].id && t.alive === terms[i].alive && t.title === terms[i].title
+      && t.station === terms[i].station)
   return same ? null : { terms: merged, active: nextActive }
 }
 

@@ -1,6 +1,7 @@
 import { Agent, NODE, ANIM } from '@/lib/agent-types'
 import { COLORS, getStateColor, contextSegments } from '@/lib/colors'
-import { sessionColorOf, stripTag } from '@/lib/session-namespace'
+import { sessionColorOf, stripTag, tagOf } from '@/lib/session-namespace'
+import { worktreeOfTag, worktreeLabel } from '@/lib/worktree'
 import {
   AGENT_DRAW, CONTEXT_BAR, CONTEXT_RING, STATS_OVERLAY,
 } from '@/lib/canvas-constants'
@@ -81,7 +82,9 @@ export function drawContextComposition(
   ctx.fillStyle = COLORS.textMuted
   ctx.font = `${CONTEXT_BAR.fontSize}px monospace`
   ctx.textAlign = 'center'
-  ctx.fillText(`${formatTokens(total)} / ${formatTokens(agent.tokensMax)} tokens`, agent.x, barY + barHeight + CONTEXT_BAR.labelPadding)
+  // As wide as the bar and no wider: "984k / 1000k tokens" ran past it into
+  // whatever stood beside the node.
+  ctx.fillText(truncateText(ctx, `${formatTokens(total)}/${formatTokens(agent.tokensMax)} tok`, barWidth + 4), agent.x, barY + barHeight + CONTEXT_BAR.labelPadding)
 
   // Segments
   const segments = contextSegments(bd)
@@ -363,10 +366,10 @@ export function drawSessionNode(
   label: string,
   color: string,
   time: number,
-  opts: { hovered: boolean; selected: boolean; planned: boolean },
+  opts: { hovered: boolean; selected: boolean; planned: boolean; radius?: number; labelWidth?: number },
 ): number {
   const breathe = Math.sin(time * ANIM.breathe.idleSpeed) * ANIM.breathe.idleAmp + 1
-  const r = NODE.radiusMain * breathe
+  const r = (opts.radius ?? NODE.radiusMain) * breathe
   const agent = { x, y, state: 'idle', isMain: true, depth: 0, runtime: 'claude' } as Agent
   ctx.save()
   if (opts.planned) ctx.globalAlpha = 0.6
@@ -385,9 +388,44 @@ export function drawSessionNode(
   ctx.font = '10px monospace'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-  ctx.fillText(truncateText(ctx, label, r * AGENT_DRAW.labelWidthMultiplier), x, y + r + AGENT_DRAW.labelYOffset)
+  ctx.fillText(truncateText(ctx, label, opts.labelWidth ?? r * AGENT_DRAW.labelWidthMultiplier), x, y + r + AGENT_DRAW.labelYOffset)
   ctx.restore()
   return y + r + AGENT_DRAW.labelYOffset + 14
+}
+
+/**
+ * Small pills above a node for where and how it runs: the branch of the git
+ * worktree it is in, and the workflow run that started it. Above, because the
+ * label and the context bar already fill the space underneath.
+ */
+function drawBadges(ctx: CanvasRenderingContext2D, agent: Agent, r: number, color: string) {
+  const badges: { text: string; color: string }[] = []
+  // A subagent's own worktree; otherwise, for a session root on ALL, the
+  // session's, which can change mid-run and so is looked up every frame.
+  const worktree = agent.worktree ?? (agent.isMain ? worktreeOfTag(tagOf(agent.id)) : undefined)
+  if (worktree) badges.push({ text: worktreeLabel(worktree), color })
+  if (agent.workflow) badges.push({ text: `workflow ${agent.workflow}`, color: COLORS.dispatch })
+  if (badges.length === 0) return
+  ctx.save()
+  ctx.font = '9px monospace'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  let y = agent.y - r - AGENT_DRAW.outerRingOffset - 12
+  for (const badge of badges) {
+    const text = truncateText(ctx, badge.text, 150)
+    const w = ctx.measureText(text).width + 12
+    ctx.beginPath()
+    ctx.roundRect(agent.x - w / 2, y - 7, w, 14, 7)
+    ctx.fillStyle = COLORS.cardBgDark
+    ctx.fill()
+    ctx.strokeStyle = badge.color + 'cc'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = badge.color
+    ctx.fillText(text, agent.x, y + 0.5)
+    y -= 17
+  }
+  ctx.restore()
 }
 
 export function drawAgents(
@@ -441,6 +479,7 @@ export function drawAgents(
     }
 
     drawAgentLabel(ctx, agent, r, isHovered)
+    drawBadges(ctx, agent, r, color)
 
     // Context composition — ring for main agent, bar for sub-agents
     if (agent.state !== 'complete' || agent.opacity > 0.5) {

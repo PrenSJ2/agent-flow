@@ -10,6 +10,7 @@ import { exec, execFile } from 'child_process'
 import { createRelay } from '../../scripts/relay'
 import { createTelemetryClient } from '../../scripts/telemetry'
 import { serveStatic } from './static'
+import { handleApproaches } from '../../scripts/approaches'
 
 interface ServerOptions {
   port: number
@@ -34,6 +35,10 @@ export async function startServer(options: ServerOptions) {
     // SSE endpoint
     if (req.url === '/events') {
       return relay.handleSSE(req, res)
+    }
+
+    if (req.url?.split('?')[0] === '/api/approaches') {
+      return handleApproaches(req, res)
     }
 
     // Static files (UI)

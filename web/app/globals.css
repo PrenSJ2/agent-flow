@@ -205,11 +205,11 @@
 /* The prompt bar's field has no outline of its own; the bar around it takes
    the focus ring, so a keyboard user can still see where they are. */
 .tare-composer:focus-within {
-  outline: 2px solid #66ccff;
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: 0 0 0 1.5px rgba(94, 234, 212, .45);
 }
 .tare-composer textarea::placeholder {
-  color: #6ba0b8;
+  color: #5A6173;
 }
 
 /* The divider between the canvas and the Claude Code panel. */
@@ -219,3 +219,67 @@
 @keyframes tare-working { 50% { opacity: 0.35; } }
 .tare-working { animation: tare-working 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tare-working { animation: none; } }
+
+/* ── Mac app chrome ─────────────────────────────────────────────────────────
+   Labels, lists and buttons in the system font, as Mac apps set them; code,
+   terminals and figures stay monospaced. */
+.tare-chrome, .tare-chrome button {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-sans);
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+}
+.tare-side-item { background: transparent; border: none; cursor: default; }
+.tare-side-item:hover { background: rgba(100, 200, 255, 0.06); }
+.tare-side-item[data-selected] { background: rgba(100, 200, 255, 0.14); }
+.tare-side-item:focus-visible, .tare-tool:focus-visible { outline: 2px solid #66ccff; outline-offset: -2px; }
+.tare-tool { background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: default; }
+.tare-tool:hover { background: rgba(100, 200, 255, 0.07); }
+.tare-tool[aria-pressed="true"] { background: rgba(100, 200, 255, 0.12); border-color: rgba(100, 200, 255, 0.18); }
+@keyframes tare-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+.tare-pulse { animation: tare-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tare-pulse { animation: none; } }
+.tare-select {
+  height: 26px; padding: 0 6px; border-radius: 6px; cursor: default;
+  background: transparent; border: 1px solid transparent;
+}
+.tare-select:hover { background: rgba(100, 200, 255, 0.07); }
+.tare-select:focus-visible { outline: 2px solid #66ccff; outline-offset: -2px; }
+
+/* The console is an app shell: every panel scrolls itself, and the page
+   never does. Without this a few pixels of overflow anywhere put a
+   scrollbar along the bottom of the window. */
+html, body, #root { overflow: hidden; overscroll-behavior: none; }
+
+/* The tare apps' own controls (the iPhone app's Theme.swift, for a pointer):
+   white for the action you mean, dark for the other, capsules both. */
+.ios-button {
+  height: 34px; padding: 0 16px; border-radius: 999px; border: none; cursor: default;
+  font: 600 13px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  white-space: nowrap; transition: opacity .12s, background .12s;
+}
+.ios-button:disabled { opacity: .4; }
+.ios-button:not(:disabled):active { opacity: .7; }
+.ios-primary { background: #F2F4F8; color: #0A0C12; }
+.ios-primary:not(:disabled):hover { background: #ffffff; }
+.ios-secondary { background: #232838; color: #F2F4F8; }
+.ios-secondary:not(:disabled):hover { background: #2C3346; }
+.ios-button:focus-visible, .ios-link:focus-visible, .ios-row:focus-visible, .ios-send:focus-visible {
+  outline: 2px solid #5EEAD4; outline-offset: 2px;
+}
+.ios-link { background: none; border: none; padding: 0; cursor: default; color: #5EEAD4; font-size: 13.5px; }
+.ios-link:hover { opacity: .8; }
+.ios-row { background: transparent; border: none; cursor: default; color: inherit; }
+.ios-row:hover { background: #1B2030; }
+.ios-list > .ios-row + .ios-row { box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
+.ios-card { transition: background .12s, transform .12s; }
+.ios-card:hover { background: #1A1F2B !important; }
+.ios-fade { -webkit-mask-image: linear-gradient(to bottom, #000 75%, transparent); mask-image: linear-gradient(to bottom, #000 75%, transparent); }
+.ios-field:focus-within { box-shadow: 0 0 0 1.5px rgba(94, 234, 212, .45); }
+.ios-field textarea::placeholder { color: #5A6173; }
+.ios-send {
+  width: 30px; height: 30px; border-radius: 15px; border: none; flex-shrink: 0; cursor: default;
+  display: flex; align-items: center; justify-content: center; background: #5EEAD4; color: #062520;
+}
+.ios-send:disabled { background: #232838; color: #5A6173; }
+.tare-side-item.ios-side:hover { background: rgba(255,255,255,.05); }
+.tare-side-item.ios-side[data-selected] { background: rgba(255,255,255,.09); }

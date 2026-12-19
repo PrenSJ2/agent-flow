@@ -49,6 +49,12 @@ export function handleToolCallStart(
     const toolId = `tool-${agentName}-${toolName}-${currentTime}`
 
     const pos = ctx.findToolSlot(agent, state.agents, state.toolCalls, currentTime)
+    // The stack under the agent was full: the card finished longest ago
+    // makes way, rather than the new one being drawn on top of it.
+    if (pos.replaces) {
+      const old = state.toolCalls.get(pos.replaces)
+      if (old) state.toolCalls.set(old.id, { ...old, opacity: 0, completeTime: Number.NEGATIVE_INFINITY })
+    }
 
     state.toolCalls.set(toolId, {
       id: toolId, agentId: agentName, toolName,

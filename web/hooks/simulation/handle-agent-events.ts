@@ -1,5 +1,6 @@
 import {
   type Agent,
+  type ToolCallNode,
   type TimelineEntry,
   emptyContextBreakdown,
 } from '@/lib/agent-types'
@@ -8,7 +9,8 @@ import { ROOT_SPACING } from '@/lib/canvas-constants'
 import { pushTimelineBlock, type ProcessEventContext, type MutableEventState } from './process-event'
 import { edgeId, asString, asBoolean } from './types'
 import { compareRootsByProject } from '@/lib/routing/scene'
-import { layoutFleets } from '@/lib/fleet-layout'
+import { layoutFleets, positionsOf, carryToolCalls } from '@/lib/fleet-layout'
+import { routingStore } from '@/lib/routing/store'
 
 /**
  * Lay the whole canvas out again: session roots in rows, each one's agents
@@ -18,12 +20,18 @@ import { layoutFleets } from '@/lib/fleet-layout'
  * depends on what is under it. Roots are ordered by project first, so one
  * project's sessions sit side by side, and the order is stable, so an
  * arriving root does not permute the ones already placed.
+ *
+ * On the ALL view the roots go in project columns, each as wide as what the
+ * project shows: its sessions, their bubble lanes, and its closed sessions,
+ * which the routing view knows about and the simulation does not.
  */
-export function respaceRoots(state: { agents: Map<string, Agent> }): void {
+export function respaceRoots(state: { agents: Map<string, Agent>; toolCalls?: Map<string, ToolCallNode> }): void {
+  const before = positionsOf(state.agents.values())
   const roots = []
   for (const a of state.agents.values()) if (!a.parentId || !state.agents.has(a.parentId)) roots.push(a)
   roots.sort(compareRootsByProject)
-  layoutFleets(state.agents.values(), roots, ROOT_SPACING)
+  layoutFleets(state.agents.values(), roots, ROOT_SPACING, routingStore.columns() ?? undefined)
+  if (state.toolCalls) carryToolCalls(before, state.agents, state.toolCalls)
 }
 
 export function handleAgentSpawn(
@@ -38,10 +46,22 @@ export function handleAgentSpawn(
   const task = typeof payload.task === 'string' ? payload.task : undefined
   const model = typeof payload.model === 'string' ? payload.model : undefined
   const runtime = payload.runtime === 'codex' ? 'codex' as const : undefined
+  const workflow = typeof payload.workflow === 'string' && payload.workflow ? payload.workflow : undefined
+  const wt = payload.worktree as { branch?: unknown; repo?: unknown } | undefined
+  const worktree = wt && typeof wt === 'object' && typeof wt.branch === 'string'
+    ? { branch: wt.branch, repo: typeof wt.repo === 'string' ? wt.repo : '' } : undefined
 
   // If the agent already exists (e.g. session resuming after inactivity),
   // reactivate it instead of replacing — preserves accumulated stats.
   const existing = state.agents.get(name)
+  // Not a spawn: more about an agent already drawn (where it works, which
+  // workflow started it), learned after it appeared.
+  if (payload.annotate === true) {
+    if (existing && (worktree || workflow)) {
+      state.agents.set(name, { ...existing, ...(worktree ? { worktree } : {}), ...(workflow ? { workflow } : {}) })
+    }
+    return
+  }
   if (existing) {
     state.agents.set(name, {
       ...existing,
@@ -49,6 +69,8 @@ export function handleAgentSpawn(
       ...(task ? { task } : {}),
       ...(model ? { model, tokensMax: ctx.getContextWindowSize(model) } : {}),
       ...(runtime ? { runtime } : {}),
+      ...(worktree ? { worktree } : {}),
+      ...(workflow ? { workflow } : {}),
     })
     return
   }
@@ -75,6 +97,8 @@ export function handleAgentSpawn(
     pinned: false, isMain,
     ...(runtime ? { runtime } : {}),
     ...(model ? { model } : {}),
+    ...(worktree ? { worktree } : {}),
+    ...(workflow ? { workflow } : {}),
     task,
     spawnTime: currentTime,
     opacity: 0, scale: 0.3,

@@ -285,15 +285,25 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
     const typed = xterm.onData(data => { outbox += data; queueMicrotask(flush) })
 
     let cols = 0, rows = 0
+    let hidden = false
+    let asserted = 0
+    let drawn = false
     const fit = () => {
       // Hidden behind another tab it measures nothing, and fitting to
       // nothing would tell the session its window is a few cells wide.
-      if (host.offsetWidth === 0 || host.offsetHeight === 0) return
+      if (host.offsetWidth === 0 || host.offsetHeight === 0) { hidden = true; return }
+      // Shown again: another window may have resized the session meanwhile,
+      // so this one's size is said again even though it has not changed.
+      if (hidden) { hidden = false; cols = 0; rows = 0 }
       fitter.fit()
       if (xterm.cols !== cols || xterm.rows !== rows) {
         cols = xterm.cols
         rows = xterm.rows
-        void sendResize(term.id, cols, rows)
+        asserted = Date.now()
+        // The first size this window sends also asks for a redraw, so the
+        // replayed history is replaced by a screen drawn for this width.
+        void sendResize(term.id, cols, rows, !drawn)
+        drawn = true
       }
     }
     fitRef.current = () => { cols = 0; rows = 0; fit() }

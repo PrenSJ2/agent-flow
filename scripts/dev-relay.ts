@@ -5,6 +5,7 @@
  */
 import * as http from 'http'
 import { createRelay } from './relay'
+import { handleApproaches } from './approaches'
 import { DEFAULT_RELAY_PORT, DEV_WEB_ORIGIN_PATTERN } from '../extension/src/constants'
 
 async function main() {
@@ -34,6 +35,9 @@ async function main() {
 
     if (req.url === '/events') {
       return relay.handleSSE(req, res)
+    }
+    if (req.url?.split('?')[0] === '/api/approaches') {
+      return handleApproaches(req, res)
     }
 
     res.writeHead(200, { 'Content-Type': 'text/plain' })

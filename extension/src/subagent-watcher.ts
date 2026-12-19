@@ -17,6 +17,7 @@ import { readNewFileLines } from './fs-utils'
 import { TranscriptParser } from './transcript-parser'
 import { handlePermissionDetection, PermissionDetectionDelegate } from './permission-detection'
 import { createLogger } from './logger'
+import { placementOf, cwdOfLine } from './worktree'
 
 const log = createLogger('SubagentWatcher')
 
@@ -75,6 +76,40 @@ function distinctName(wanted: string, taken: Iterable<SubagentState>, filePath: 
   let name = run ? `${wanted} · ${run}` : wanted
   for (let n = 2; used.has(name); n++) name = `${wanted} · ${n}`
   return name
+}
+
+/**
+ * What the canvas is told about a subagent besides its name: the workflow run
+ * that started it, read from where its transcript sits, and the git worktree
+ * it works in when that is not its session's (worktree isolation).
+ */
+function spawnExtra(filePath: string, cwd: string | undefined, session: WatchedSession): Record<string, unknown> | undefined {
+  const extra: Record<string, unknown> = {}
+  const run = /[/\\]workflows[/\\]wf_([0-9a-z]+)/i.exec(filePath)?.[1]
+  if (run) extra.workflow = run.slice(0, 6)
+  const own = cwd ? placementOf(cwd)?.worktree : undefined
+  if (own && own.path !== session.worktree?.path) extra.worktree = { branch: own.branch, repo: own.repo }
+  return Object.keys(extra).length ? extra : undefined
+}
+
+/**
+ * A subagent the transcript parser spawned (from its Agent call) was named
+ * before anything knew where it would work. Once its own transcript shows a
+ * worktree, the canvas is told, without spawning it again.
+ */
+function annotate(
+  delegate: SubagentWatcherDelegate, state: SubagentState, filePath: string,
+  session: WatchedSession, sessionId: string,
+): void {
+  if (state.annotated || !state.cwd) return
+  state.annotated = true
+  const extra = spawnExtra(filePath, state.cwd, session)
+  if (!extra) return
+  delegate.emit({
+    time: delegate.elapsed(sessionId),
+    type: 'agent_spawn',
+    payload: { name: state.agentName, annotate: true, ...extra },
+  }, sessionId)
 }
 
 /** Scan the subagents directory for new JSONL files and start tailing them */
@@ -146,6 +181,7 @@ function startWatchingSubagentFile(
       const content = fs.readFileSync(filePath, 'utf-8')
       for (const line of content.split(/\r?\n/)) {
         if (!line.trim()) continue
+        state.cwd = state.cwd ?? cwdOfLine(line)
         try {
           const raw: unknown = JSON.parse(line.trim())
           const entry = raw as { message?: { content?: Array<{ type: string; id?: string; tool_use_id?: string }> } }
@@ -171,7 +207,10 @@ function startWatchingSubagentFile(
   state.spawnEmitted = pendingToolUseIds.size > 0 || alreadySpawned
   if (pendingToolUseIds.size > 0 && !alreadySpawned) {
     session.spawnedSubagents.add(agentName)
-    emitSubagentSpawn(delegate, ORCHESTRATOR_NAME, agentName, agentName, sessionId)
+    emitSubagentSpawn(delegate, ORCHESTRATOR_NAME, agentName, agentName, sessionId, spawnExtra(filePath, state.cwd, session))
+    state.annotated = state.cwd !== undefined
+  } else if (alreadySpawned) {
+    annotate(delegate, state, filePath, session, sessionId)
   }
 
   // Watch for new content
@@ -212,12 +251,19 @@ export function readSubagentNewLines(
     state.spawnEmitted = true
     if (!session.spawnedSubagents.has(state.agentName)) {
       session.spawnedSubagents.add(state.agentName)
-      emitSubagentSpawn(delegate, ORCHESTRATOR_NAME, state.agentName, state.agentName, sessionId)
+      for (const line of result.lines) { state.cwd = state.cwd ?? cwdOfLine(line); if (state.cwd) break }
+      emitSubagentSpawn(delegate, ORCHESTRATOR_NAME, state.agentName, state.agentName, sessionId, spawnExtra(filePath, state.cwd, session))
+      state.annotated = state.cwd !== undefined
     }
   }
 
   for (const line of result.lines) {
     parser.processTranscriptLine(line, state.agentName, state.pendingToolCalls, state.seenToolUseIds, sessionId)
+  }
+
+  if (!state.annotated) {
+    for (const line of result.lines) { state.cwd = state.cwd ?? cwdOfLine(line); if (state.cwd) break }
+    annotate(delegate, state, filePath, session, sessionId)
   }
 
   // Permission detection for subagent tools

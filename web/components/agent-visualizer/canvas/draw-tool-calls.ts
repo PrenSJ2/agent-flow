@@ -74,7 +74,10 @@ export function drawToolCalls(
     // Spinning ring
     if (isRunning) {
       ctx.beginPath()
-      ctx.arc(tool.x, tool.y, Math.max(cardW, cardH) / 2 + TOOL_DRAW.spinRingPadding, time * TOOL_DRAW.spinSpeed, time * TOOL_DRAW.spinSpeed + TOOL_DRAW.spinArc)
+      // Hugging the card: a circle round a card this wide reached up over
+      // its agent's label, now that cards hang straight under their agent.
+      ctx.ellipse(tool.x, tool.y, cardW / 2 + TOOL_DRAW.spinRingPadding, cardH / 2 + TOOL_DRAW.spinRingPadding, 0,
+        time * TOOL_DRAW.spinSpeed, time * TOOL_DRAW.spinSpeed + TOOL_DRAW.spinArc)
       ctx.strokeStyle = COLORS.tool + '50'
       ctx.lineWidth = 1.5
       ctx.stroke()
