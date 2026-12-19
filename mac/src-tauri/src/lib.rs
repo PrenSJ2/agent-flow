@@ -20,10 +20,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tauri::image::Image;
-use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, LogicalPosition, Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -33,6 +33,84 @@ const SESSIONS: &str = "http://127.0.0.1:4242/v1/sessions";
 const OFFLINE: &str = "tauri://localhost/index.html";
 const MAIN: &str = "main";
 const TRAY: &str = "tare-tray";
+
+/// Run before the console's own scripts: tells it it is in the Mac app, so
+/// it lays itself out around the traffic lights and leaves the shortcuts to
+/// the menu bar.
+const MARK_PAGE: &str = "window.__TARE_MAC__ = true;";
+
+/// Menu bar commands the page carries out: (id, label, shortcut).
+const PAGE_COMMANDS: &[(&str, &str, &str)] = &[
+    ("view:agents", "Agents", "CmdOrCtrl+1"),
+    ("view:sessions", "Sessions", "CmdOrCtrl+2"),
+    ("view:skills", "Skills", "CmdOrCtrl+3"),
+    ("view:memory", "Memory", "CmdOrCtrl+4"),
+    ("toggle:sidebar", "Show or Hide Sidebar", "CmdOrCtrl+\\"),
+    ("toggle:dock", "Show or Hide Claude Code", "CmdOrCtrl+J"),
+    ("focus:prompt", "Ask tare…", "CmdOrCtrl+K"),
+];
+
+fn send_to_page(app: &AppHandle, command: &str) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let script = format!(
+            "window.dispatchEvent(new CustomEvent('tare:menu', {{ detail: {} }}))",
+            serde_json::to_string(command).unwrap_or_default()
+        );
+        let _ = window.eval(script);
+    }
+}
+
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let about = AboutMetadata {
+        name: Some("tare".into()),
+        comments: Some("The control plane for your Claude Code sessions.".into()),
+        license: Some("Apache-2.0".into()),
+        ..Default::default()
+    };
+    let tare = Submenu::with_items(app, "tare", true, &[
+        &PredefinedMenuItem::about(app, Some("About tare"), Some(about))?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "start", "Start tare", true, None::<&str>)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::services(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::hide(app, None)?,
+        &PredefinedMenuItem::hide_others(app, None)?,
+        &PredefinedMenuItem::show_all(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::quit(app, None)?,
+    ])?;
+    // The terminals need copy and paste, which a Mac app gets from its Edit
+    // menu: without one, Cmd+C and Cmd+V do nothing.
+    let edit = Submenu::with_items(app, "Edit", true, &[
+        &PredefinedMenuItem::undo(app, None)?,
+        &PredefinedMenuItem::redo(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::cut(app, None)?,
+        &PredefinedMenuItem::copy(app, None)?,
+        &PredefinedMenuItem::paste(app, None)?,
+        &PredefinedMenuItem::select_all(app, None)?,
+    ])?;
+    let mut view_items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+    for (index, (id, label, keys)) in PAGE_COMMANDS.iter().enumerate() {
+        if index == 4 || index == 6 {
+            view_items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        }
+        view_items.push(Box::new(MenuItem::with_id(app, *id, *label, true, Some(*keys))?));
+    }
+    view_items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    view_items.push(Box::new(MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?));
+    view_items.push(Box::new(PredefinedMenuItem::fullscreen(app, None)?));
+    let view_refs: Vec<&dyn IsMenuItem<tauri::Wry>> = view_items.iter().map(|item| item.as_ref()).collect();
+    let view = Submenu::with_items(app, "View", true, &view_refs)?;
+    let window = Submenu::with_items(app, "Window", true, &[
+        &PredefinedMenuItem::minimize(app, None)?,
+        &PredefinedMenuItem::maximize(app, None)?,
+        &PredefinedMenuItem::separator(app)?,
+        &PredefinedMenuItem::close_window(app, None)?,
+    ])?;
+    Menu::with_items(app, &[&tare, &edit, &view, &window])
+}
 
 /// How often the console's port is checked, and how many misses in a row it
 /// takes to show the offline page. A restart of tare drops the port for a
@@ -144,7 +222,12 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1440.0, 900.0)
         .min_inner_size(720.0, 480.0)
         .background_color(tauri::window::Color(11, 16, 32, 255))
-        .title_bar_style(tauri::TitleBarStyle::Visible)
+        // The page's toolbar is the title bar: the traffic lights sit in its
+        // corner, and the page marks where it can be dragged.
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(18.0, 26.0))
+        .initialization_script(MARK_PAGE)
         .on_navigation(move |url| {
             if is_console(url) || is_bundled(url) || url.scheme() == "about" {
                 return true;
@@ -162,7 +245,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 fn tray_menu(app: &AppHandle, waiting: &BTreeMap<String, Session>) -> tauri::Result<Menu<tauri::Wry>> {
     let mut owned: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
-    owned.push(Box::new(MenuItem::with_id(app, "open", "Open tare", true, None::<&str>)?));
+    owned.push(Box::new(MenuItem::with_id(app, "tray:open", "Open tare", true, None::<&str>)?));
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     if waiting.is_empty() {
         owned.push(Box::new(MenuItem::with_id(app, "none", "Nothing is waiting for you", false, None::<&str>)?));
@@ -177,10 +260,10 @@ fn tray_menu(app: &AppHandle, waiting: &BTreeMap<String, Session>) -> tauri::Res
         }
     }
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
-    owned.push(Box::new(MenuItem::with_id(app, "reload", "Reload console", true, None::<&str>)?));
-    owned.push(Box::new(MenuItem::with_id(app, "start", "Start tare", true, None::<&str>)?));
+    owned.push(Box::new(MenuItem::with_id(app, "tray:reload", "Reload console", true, None::<&str>)?));
+    owned.push(Box::new(MenuItem::with_id(app, "tray:start", "Start tare", true, None::<&str>)?));
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
-    owned.push(Box::new(MenuItem::with_id(app, "quit", "Quit tare", true, Some("Cmd+Q"))?));
+    owned.push(Box::new(MenuItem::with_id(app, "tray:quit", "Quit tare", true, Some("Cmd+Q"))?));
     let items: Vec<&dyn IsMenuItem<tauri::Wry>> = owned.iter().map(|item| item.as_ref()).collect();
     Menu::with_items(app, &items)
 }
@@ -269,6 +352,18 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(Waiting(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![start_tare])
+        .menu(app_menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "reload" => reload(app),
+            "start" => {
+                let _ = start_tare();
+            }
+            id if PAGE_COMMANDS.iter().any(|(command, _, _)| *command == id) => {
+                show_main(app);
+                send_to_page(app, id);
+            }
+            _ => {}
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             build_window(&handle)?;
@@ -280,15 +375,15 @@ pub fn run() {
                 .menu(&tray_menu(&handle, &BTreeMap::new())?)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_main(app),
-                    "reload" => {
+                    "tray:open" => show_main(app),
+                    "tray:reload" => {
                         reload(app);
                         show_main(app);
                     }
-                    "start" => {
+                    "tray:start" => {
                         let _ = start_tare();
                     }
-                    "quit" => app.exit(0),
+                    "tray:quit" => app.exit(0),
                     id if id.starts_with("session:") => show_main(app),
                     _ => {}
                 })

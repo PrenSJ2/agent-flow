@@ -219,3 +219,22 @@
 @keyframes tare-working { 50% { opacity: 0.35; } }
 .tare-working { animation: tare-working 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tare-working { animation: none; } }
+
+/* ── Mac app chrome ─────────────────────────────────────────────────────────
+   Labels, lists and buttons in the system font, as Mac apps set them; code,
+   terminals and figures stay monospaced. */
+.tare-chrome, .tare-chrome button {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-sans);
+  letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+}
+.tare-side-item { background: transparent; border: none; cursor: default; }
+.tare-side-item:hover { background: rgba(100, 200, 255, 0.06); }
+.tare-side-item[data-selected] { background: rgba(100, 200, 255, 0.14); }
+.tare-side-item:focus-visible, .tare-tool:focus-visible { outline: 2px solid #66ccff; outline-offset: -2px; }
+.tare-tool { background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: default; }
+.tare-tool:hover { background: rgba(100, 200, 255, 0.07); }
+.tare-tool[aria-pressed="true"] { background: rgba(100, 200, 255, 0.12); border-color: rgba(100, 200, 255, 0.18); }
+@keyframes tare-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+.tare-pulse { animation: tare-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tare-pulse { animation: none; } }

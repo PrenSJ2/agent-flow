@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "console",
+  "description": "The console page, served by tare on this Mac, may drag the window by its toolbar and zoom it on a double click. Nothing else.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:3939/*", "http://localhost:3939/*"] },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}
