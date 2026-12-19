@@ -247,7 +247,7 @@ export function TareShell() {
           </div>
           {view === 'now' && !session && !project && <NowPage onOpen={openSession} onOpenProject={openProject} onMap={showCanvas} />}
           {view === 'now' && !session && project && (
-            <ProjectPage name={project} onBack={() => setProject(null)} onOpenSession={openWorker} />
+            <ProjectPage key={project} name={project} onBack={() => setProject(null)} onOpenSession={openWorker} />
           )}
           {view === 'now' && session && (
             <SessionPage id={session} backLabel={project ?? 'Now'} onBack={() => setSession(null)} />

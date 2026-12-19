@@ -115,7 +115,7 @@ export function Sidebar({ view, onView, inset, project, onOpenProject, openSessi
             <SideHeading>Projects</SideHeading>
             <div className="px-2.5 flex flex-col gap-[2px]">
               {[...shown, ...quiet].map(m => (
-                <ProjectRow key={m.project.id} master={m} selected={view === 'now' && project === m.project.name && !openSession}
+                <ProjectRow key={m.project.id} master={m} selected={view === 'now' && project === m.project.name}
                   onOpen={() => onOpenProject(m.project.name)} />
               ))}
               {rest.length > 0 && (

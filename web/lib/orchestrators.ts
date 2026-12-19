@@ -59,14 +59,24 @@ const newest = (a: V1Session, b: V1Session): number => (a.since_seconds ?? Infin
  * ever left without one.
  */
 export function masters(projects: V1Project[], sessions: V1Session[], terms: TermInfo[]): Master[] {
-  const known = [...projects]
+  // The station is keyed by name, so two projects of one name (two folders
+  // called `Code`) are one master, not two that each claim every session.
+  const known: V1Project[] = []
+  for (const p of projects) {
+    const i = known.findIndex(k => same(k.name, p.name))
+    if (i < 0) { known.push(p); continue }
+    const k = known[i]
+    const at = (v: string | null) => (v ? Date.parse(v) || 0 : 0)
+    known[i] = { ...k, live_sessions: k.live_sessions + p.live_sessions,
+      last_active: at(p.last_active) > at(k.last_active) ? p.last_active : k.last_active }
+  }
   for (const s of sessions) {
     if (s.project && !known.some(p => same(p.name, s.project))) {
       known.push({ id: `name:${s.project}`, name: s.project, path: s.cwd, live_sessions: 0, last_active: null })
     }
   }
   return known.map(project => {
-    const term = terms.find(t => t.alive && t.station === stationKey(project.name)) ?? null
+    const term = terms.find(t => t.alive && same(t.station, stationKey(project.name))) ?? null
     const own = sessions.filter(s => same(s.project, project.name))
     const session = (term && own.find(s => s.id === term.session_id || (!!s.terminal_id && s.terminal_id === term.id))) || null
     const workers = own.filter(s => s !== session).sort(newest)

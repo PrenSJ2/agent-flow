@@ -103,3 +103,13 @@ test('rollup words', () => {
   assert.equal(rollup(b), '1 idle')
   assert.equal(rollup(c), 'Not running')
 })
+
+test('two projects of one name are one master; a station tab matches in any case', () => {
+  const found = masters([project('Code', ago(9), 1), project('code', ago(2), 2)],
+    [session('w1', 'Code', 'waiting')], [term('t1', 'm1', stationKey('CODE'))])
+  assert.equal(found.length, 1)
+  assert.equal(found[0].project.live_sessions, 3)
+  assert.equal(found[0].project.last_active, ago(2))
+  assert.equal(found[0].needsYou, 1)
+  assert.ok(found[0].term)
+})

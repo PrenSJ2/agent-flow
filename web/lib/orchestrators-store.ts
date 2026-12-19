@@ -117,6 +117,7 @@ export async function loadAgenda(projectId: string): Promise<AgendaEntry[] | nul
 export function useAgenda(projectId: string, enabled: boolean): AgendaEntry[] | null {
   const [items, setItems] = useState<AgendaEntry[] | null>(null)
   useEffect(() => {
+    setItems(null)
     if (!enabled) return
     let live = true
     void loadAgenda(projectId).then(found => { if (live) setItems(found) })
