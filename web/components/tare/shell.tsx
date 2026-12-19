@@ -125,6 +125,13 @@ export function TareShell() {
       }
     }
     const offMenu = onMenu(run)
+    // The Mac app's menu bar lists the sessions waiting for you; picking one
+    // opens its tab.
+    const openTerm = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (termStore.get().terms.some(t => t.id === id)) termStore.activate(id)
+    }
+    window.addEventListener('tare:open-term', openTerm)
     const onKey = (e: KeyboardEvent) => {
       const command = commandForKey(e)
       // In the app the menu bar has these keys; handling them here as well
@@ -135,7 +142,11 @@ export function TareShell() {
       run(command)
     }
     window.addEventListener('keydown', onKey, true)
-    return () => { offMenu(); window.removeEventListener('keydown', onKey, true) }
+    return () => {
+      offMenu()
+      window.removeEventListener('tare:open-term', openTerm)
+      window.removeEventListener('keydown', onKey, true)
+    }
   }, [mac, toggleSidebar])
 
   return (

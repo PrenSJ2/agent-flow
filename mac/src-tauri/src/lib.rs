@@ -11,7 +11,7 @@
 //! - starting tare when it is not running, from a bundled page
 //! - links to other sites open in the default browser, not in the app
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tauri::image::Image;
 use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::tray::TrayIconBuilder;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, LogicalPosition, Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
@@ -131,6 +131,9 @@ struct Session {
     project: Option<String>,
     #[serde(default)]
     title: Option<String>,
+    /// The console tab the session runs in, when it has one.
+    #[serde(default)]
+    terminal_id: Option<String>,
 }
 
 impl Session {
@@ -151,9 +154,24 @@ fn shorten(text: &str, max: usize) -> String {
     format!("{cut}…")
 }
 
-/// Sessions waiting for you, by id. `None` until the first successful read,
-/// so sessions already waiting at launch do not each raise a notification.
-struct Waiting(Mutex<Option<BTreeMap<String, Session>>>);
+/// Sessions waiting for you, and which of them you have seen.
+///
+/// "Waiting" in tare is any session whose next move is yours -- including
+/// ones that finished hours ago -- so counting them all made a number that
+/// never went down. The count is of the ones that started waiting since you
+/// last looked at the window, as mail counts unread messages.
+#[derive(Default)]
+struct Tracker {
+    /// `None` until the first read, so what is already waiting at launch
+    /// neither notifies nor counts.
+    now: Option<BTreeMap<String, Session>>,
+    seen: BTreeSet<String>,
+}
+
+struct Waiting(Mutex<Tracker>);
+
+/// The most sessions listed under "Also waiting" in the menu bar menu.
+const ALSO_WAITING_SHOWN: usize = 8;
 
 fn console_up() -> bool {
     let addr = CONSOLE_ADDR.parse().expect("a valid socket address");
@@ -243,20 +261,37 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .build()
 }
 
-fn tray_menu(app: &AppHandle, waiting: &BTreeMap<String, Session>) -> tauri::Result<Menu<tauri::Wry>> {
+fn tray_menu(app: &AppHandle, tracker: &Tracker) -> tauri::Result<Menu<tauri::Wry>> {
+    let empty = BTreeMap::new();
+    let waiting = tracker.now.as_ref().unwrap_or(&empty);
+    let (new, old): (Vec<_>, Vec<_>) = waiting.iter().partition(|(id, _)| !tracker.seen.contains(*id));
     let mut owned: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     owned.push(Box::new(MenuItem::with_id(app, "tray:open", "Open tare", true, None::<&str>)?));
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
     if waiting.is_empty() {
         owned.push(Box::new(MenuItem::with_id(app, "none", "Nothing is waiting for you", false, None::<&str>)?));
-    } else {
-        let heading = match waiting.len() {
-            1 => "1 session is waiting for you".to_string(),
-            n => format!("{n} sessions are waiting for you"),
+    }
+    if !new.is_empty() {
+        let heading = match new.len() {
+            1 => "New: 1 session waiting for you".to_string(),
+            n => format!("New: {n} sessions waiting for you"),
         };
-        owned.push(Box::new(MenuItem::with_id(app, "heading", heading, false, None::<&str>)?));
-        for (id, session) in waiting {
+        owned.push(Box::new(MenuItem::with_id(app, "heading:new", heading, false, None::<&str>)?));
+        for (id, session) in &new {
             owned.push(Box::new(MenuItem::with_id(app, format!("session:{id}"), session.label(), true, None::<&str>)?));
+        }
+    }
+    if !old.is_empty() {
+        if !new.is_empty() {
+            owned.push(Box::new(PredefinedMenuItem::separator(app)?));
+        }
+        owned.push(Box::new(MenuItem::with_id(app, "heading:old", "Also waiting", false, None::<&str>)?));
+        for (id, session) in old.iter().take(ALSO_WAITING_SHOWN) {
+            owned.push(Box::new(MenuItem::with_id(app, format!("session:{id}"), session.label(), true, None::<&str>)?));
+        }
+        if old.len() > ALSO_WAITING_SHOWN {
+            let more = format!("and {} more", old.len() - ALSO_WAITING_SHOWN);
+            owned.push(Box::new(MenuItem::with_id(app, "heading:more", more, false, None::<&str>)?));
         }
     }
     owned.push(Box::new(PredefinedMenuItem::separator(app)?));
@@ -268,17 +303,57 @@ fn tray_menu(app: &AppHandle, waiting: &BTreeMap<String, Session>) -> tauri::Res
     Menu::with_items(app, &items)
 }
 
-fn update_tray(tray: &TrayIcon, app: &AppHandle, waiting: &BTreeMap<String, Session>) {
-    let title = if waiting.is_empty() { String::new() } else { waiting.len().to_string() };
-    let _ = tray.set_title(Some(title));
-    let _ = tray.set_tooltip(Some(match waiting.len() {
-        0 => "tare".to_string(),
-        1 => "tare — 1 session waiting".to_string(),
-        n => format!("tare — {n} sessions waiting"),
-    }));
-    if let Ok(menu) = tray_menu(app, waiting) {
-        let _ = tray.set_menu(Some(menu));
+/// The menu bar title, its menu and the Dock badge, from the tracker.
+fn show_count(app: &AppHandle, tracker: &Tracker) {
+    let unseen = tracker
+        .now
+        .as_ref()
+        .map(|now| now.keys().filter(|id| !tracker.seen.contains(*id)).count())
+        .unwrap_or(0);
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_title(Some(if unseen == 0 { String::new() } else { unseen.to_string() }));
+        let _ = tray.set_tooltip(Some(match unseen {
+            0 => "tare".to_string(),
+            1 => "tare — 1 session started waiting for you".to_string(),
+            n => format!("tare — {n} sessions started waiting for you"),
+        }));
+        if let Ok(menu) = tray_menu(app, tracker) {
+            let _ = tray.set_menu(Some(menu));
+        }
     }
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.set_badge_count(if unseen == 0 { None } else { Some(unseen as i64) });
+    }
+}
+
+/// Show the window on the session's own Claude Code tab, when it has one.
+fn open_session(app: &AppHandle, session_id: &str) {
+    show_main(app);
+    let terminal = {
+        let state = app.state::<Waiting>();
+        let tracker = state.0.lock().expect("waiting lock");
+        tracker.now.as_ref().and_then(|now| now.get(session_id)).and_then(|s| s.terminal_id.clone())
+    };
+    if let (Some(terminal), Some(window)) = (terminal, app.get_webview_window(MAIN)) {
+        let script = format!(
+            "window.dispatchEvent(new CustomEvent('tare:open-term', {{ detail: {} }}))",
+            serde_json::to_string(&terminal).unwrap_or_default()
+        );
+        let _ = window.eval(script);
+    }
+}
+
+/// Looking at the window is seeing what is waiting.
+fn mark_seen(app: &AppHandle) {
+    let state = app.state::<Waiting>();
+    let mut tracker = state.0.lock().expect("waiting lock");
+    let Some(now) = tracker.now.as_ref() else { return };
+    let all: BTreeSet<String> = now.keys().cloned().collect();
+    if all.is_subset(&tracker.seen) {
+        return;
+    }
+    tracker.seen = all;
+    show_count(app, &tracker);
 }
 
 fn reload(app: &AppHandle) {
@@ -316,9 +391,12 @@ fn watch(app: AppHandle) {
             let now = if up { read_waiting(&agent) } else { Some(BTreeMap::new()) };
             if let Some(now) = now {
                 let state = app.state::<Waiting>();
-                let mut guard = state.0.lock().expect("waiting lock");
-                let changed = guard.as_ref().map(|before| before.keys().ne(now.keys())).unwrap_or(true);
-                if let Some(before) = guard.as_ref() {
+                let mut tracker = state.0.lock().expect("waiting lock");
+                let first = tracker.now.is_none();
+                let changed = tracker.now.as_ref().map(|before| before.keys().ne(now.keys())).unwrap_or(true);
+                if first {
+                    tracker.seen = now.keys().cloned().collect();
+                } else if let Some(before) = tracker.now.as_ref() {
                     for (id, session) in &now {
                         if !before.contains_key(id) {
                             let _ = app
@@ -330,12 +408,13 @@ fn watch(app: AppHandle) {
                         }
                     }
                 }
+                // A session that stops waiting and later waits again is new
+                // again.
+                tracker.seen.retain(|id| now.contains_key(id));
+                tracker.now = Some(now);
                 if changed {
-                    if let Some(tray) = app.tray_by_id(TRAY) {
-                        update_tray(&tray, &app, &now);
-                    }
+                    show_count(&app, &tracker);
                 }
-                *guard = Some(now);
             }
         }
         tick += 1;
@@ -350,7 +429,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Waiting(Mutex::new(None)))
+        .manage(Waiting(Mutex::new(Tracker::default())))
         .invoke_handler(tauri::generate_handler![start_tare])
         .menu(app_menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -372,7 +451,7 @@ pub fn run() {
             TrayIconBuilder::with_id(TRAY)
                 .icon_templated(icon)
                 .tooltip("tare")
-                .menu(&tray_menu(&handle, &BTreeMap::new())?)
+                .menu(&tray_menu(&handle, &Tracker::default())?)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tray:open" => show_main(app),
@@ -384,7 +463,7 @@ pub fn run() {
                         let _ = start_tare();
                     }
                     "tray:quit" => app.exit(0),
-                    id if id.starts_with("session:") => show_main(app),
+                    id if id.starts_with("session:") => open_session(app, &id["session:".len()..]),
                     _ => {}
                 })
                 .build(app)?;
@@ -403,6 +482,7 @@ pub fn run() {
                     let _ = window.hide();
                 }
             }
+            RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => mark_seen(app),
             RunEvent::Reopen { .. } => show_main(app),
             _ => {}
         });
