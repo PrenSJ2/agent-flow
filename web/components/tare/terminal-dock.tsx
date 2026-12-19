@@ -286,7 +286,6 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
 
     let cols = 0, rows = 0
     let hidden = false
-    let asserted = 0
     let drawn = false
     const fit = () => {
       // Hidden behind another tab it measures nothing, and fitting to
@@ -299,7 +298,6 @@ function TermView({ term, visible }: { term: TermInfo; visible: boolean }) {
       if (xterm.cols !== cols || xterm.rows !== rows) {
         cols = xterm.cols
         rows = xterm.rows
-        asserted = Date.now()
         // The first size this window sends also asks for a redraw, so the
         // replayed history is replaced by a screen drawn for this width.
         void sendResize(term.id, cols, rows, !drawn)
