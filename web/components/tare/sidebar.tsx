@@ -1,9 +1,10 @@
 'use client'
 
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { IOS } from '@/lib/ios'
-import { termStore } from '@/lib/term/store'
 import { byState, useSessions } from '@/lib/sessions-v1'
+import { rollup, split, type Master } from '@/lib/orchestrators'
+import { useMasters } from '@/lib/orchestrators-store'
 
 export type View = 'now' | 'agents' | 'sessions' | 'skills' | 'memory'
 
@@ -53,19 +54,27 @@ const VIEWS: { id: View; label: string; key: string; icon: ReactNode }[] = [
 
 /**
  * The source list down the left of the window, as Mac apps have: the views,
- * the sessions that need you (as the iPhone's Now lists them), then the
- * Claude Code terminals open here with what each is doing.
+ * then one line per project, which is that project's master orchestrator.
+ * Everything else (the sessions that need you, the terminals open here) is
+ * inside the project it belongs to, and its terminal is a button on the
+ * project's page.
  *
  * `inset` leaves room at the top for the window's traffic lights, which the
  * Mac app draws over the page.
  */
-export function Sidebar({ view, onView, inset, openSession, onOpenSession }: {
+export function Sidebar({ view, onView, inset, project, onOpenProject, openSession }: {
   view: View; onView: (v: View) => void; inset: boolean
-  openSession: string | null; onOpenSession: (id: string) => void
+  project: string | null; onOpenProject: (name: string) => void
+  openSession: string | null
 }) {
-  const { terms, active, open, busy, unseen } = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
   const { sessions } = useSessions()
   const { waiting, working } = byState(sessions)
+  const { masters } = useMasters()
+  const { shown, rest } = split(masters)
+  const [more, setMore] = useState(false)
+  // A project picked from the quiet ones stays on screen while it is open.
+  const quiet = more ? rest : rest.filter(m => m.project.name === project)
+  const hidden = rest.length - quiet.length
 
   return (
     <nav
@@ -77,7 +86,7 @@ export function Sidebar({ view, onView, inset, openSession, onOpenSession }: {
 
       <div className="px-2.5 flex flex-col gap-[2px]">
         {VIEWS.map(item => {
-          const selected = item.id === view && !(item.id === 'now' && openSession)
+          const selected = item.id === view && !(item.id === 'now' && (openSession || project))
           const badge = item.id === 'now' ? waiting.length : 0
           return (
             <button
@@ -91,12 +100,7 @@ export function Sidebar({ view, onView, inset, openSession, onOpenSession }: {
             >
               <span style={{ color: selected ? IOS.accent : IOS.secondaryText, display: 'flex' }}>{item.icon}</span>
               <span className="flex-1 text-[13px]">{item.label}</span>
-              {badge > 0 && (
-                <span className="text-[11px] font-semibold" style={{
-                  minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', display: 'flex', alignItems: 'center',
-                  justifyContent: 'center', background: IOS.needsYou, color: '#2A1D00',
-                }}>{badge}</span>
-              )}
+              {badge > 0 && <Count n={badge} />}
               {item.id === 'now' && badge === 0 && working.length > 0 && (
                 <span className="text-[11.5px]" style={{ color: IOS.secondaryText }}>{working.length}</span>
               )}
@@ -106,64 +110,64 @@ export function Sidebar({ view, onView, inset, openSession, onOpenSession }: {
       </div>
 
       <div className="overflow-y-auto min-h-0 flex-1 pb-3">
-        {waiting.length > 0 && (
+        {masters.length > 0 && (
           <>
-            <SideHeading>Needs you</SideHeading>
+            <SideHeading>Projects</SideHeading>
             <div className="px-2.5 flex flex-col gap-[2px]">
-              {waiting.map(s => {
-                const selected = view === 'now' && openSession === s.id
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => onOpenSession(s.id)}
-                    className="tare-side-item ios-side flex items-center gap-2 px-2.5 rounded-lg text-left"
-                    data-selected={selected || undefined}
-                    title={s.title || s.project}
-                    style={{ height: 28, color: selected ? IOS.text : '#C4C9D4' }}
-                  >
-                    <span style={{ width: 7, height: 7, borderRadius: 4, background: IOS.needsYou, flexShrink: 0, marginLeft: 3, marginRight: 3 }} />
-                    <span className="flex-1 truncate text-[12.5px]">{s.title || s.project}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </>
-        )}
-
-        {terms.length > 0 && (
-          <>
-            <SideHeading>Claude Code</SideHeading>
-            <div className="px-2.5 flex flex-col gap-[2px]">
-              {terms.map(term => {
-                const selected = open && term.id === active
-                const state = !term.alive ? 'ended' : busy[term.id] ? 'working' : unseen[term.id] ? 'ready' : 'idle'
-                const dot = { ended: IOS.quiet, working: IOS.accent, ready: IOS.needsYou, idle: 'transparent' }[state]
-                return (
-                  <button
-                    key={term.id}
-                    onClick={() => (selected ? termStore.setOpen(false) : termStore.activate(term.id))}
-                    className="tare-side-item ios-side flex items-center gap-2 px-2.5 rounded-lg text-left"
-                    data-selected={selected || undefined}
-                    title={`${term.title || term.cwd} — ${state}`}
-                    style={{ height: 28, color: term.alive ? '#C4C9D4' : IOS.tertiaryText }}
-                  >
-                    <span
-                      className={state === 'working' ? 'tare-pulse' : undefined}
-                      style={{
-                        width: 7, height: 7, borderRadius: 4, background: dot, flexShrink: 0, marginLeft: 3, marginRight: 3,
-                        border: state === 'idle' ? `1.5px solid ${IOS.quiet}` : 'none',
-                      }}
-                    />
-                    <span className="flex-1 truncate text-[12.5px]">{term.title || term.cwd.split('/').pop()}</span>
-                    {state === 'ready' && <span className="text-[11px]" style={{ color: IOS.needsYou }}>ready</span>}
-                  </button>
-                )
-              })}
+              {[...shown, ...quiet].map(m => (
+                <ProjectRow key={m.project.id} master={m} selected={view === 'now' && project === m.project.name && !openSession}
+                  onOpen={() => onOpenProject(m.project.name)} />
+              ))}
+              {rest.length > 0 && (
+                <button
+                  onClick={() => setMore(v => !v)}
+                  className="tare-side-item ios-side flex items-center px-2.5 rounded-lg text-left text-[12px]"
+                  style={{ height: 26, color: IOS.tertiaryText }}
+                >
+                  {more ? 'Fewer projects' : `${hidden > 0 ? hidden : rest.length} more`}
+                </button>
+              )}
             </div>
           </>
         )}
       </div>
     </nav>
+  )
+}
+
+/** One project: its master's state at a glance, and a way in. */
+function ProjectRow({ master, selected, onOpen }: { master: Master; selected: boolean; onOpen: () => void }) {
+  const { project, needsYou } = master
+  const busy = master.state === 'working' || master.working.length > 0
+  const dot = needsYou > 0 ? IOS.needsYou : busy ? IOS.accent : undefined
+  return (
+    <button
+      onClick={onOpen}
+      aria-current={selected ? 'page' : undefined}
+      className="tare-side-item ios-side flex items-center gap-2 px-2.5 rounded-lg text-left"
+      data-selected={selected || undefined}
+      title={`${project.name} — ${rollup(master)}`}
+      style={{ height: 28, color: selected ? IOS.text : master.term || master.workers.length > 0 ? '#C4C9D4' : IOS.tertiaryText }}
+    >
+      <span
+        className={busy && needsYou === 0 ? 'tare-pulse' : undefined}
+        style={{
+          width: 7, height: 7, borderRadius: 4, flexShrink: 0, marginLeft: 3, marginRight: 3, background: dot ?? 'transparent',
+          border: dot ? 'none' : `1.5px solid ${master.term ? IOS.secondaryText : IOS.quiet}`,
+        }}
+      />
+      <span className="flex-1 truncate text-[12.5px]">{project.name}</span>
+      {needsYou > 0 && <Count n={needsYou} />}
+    </button>
+  )
+}
+
+function Count({ n }: { n: number }) {
+  return (
+    <span className="text-[11px] font-semibold" style={{
+      minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', display: 'flex', alignItems: 'center',
+      justifyContent: 'center', background: IOS.needsYou, color: '#2A1D00',
+    }}>{n}</span>
   )
 }
 

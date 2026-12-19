@@ -16,6 +16,9 @@ export interface TermInfo {
   cwd: string
   session_id: string
   alive: boolean
+  /** What tare keeps this tab as, when it is one of its own: `router`, or
+   *  `project:<name>` for a project's orchestrator. Empty for an ordinary tab. */
+  station: string
 }
 
 export interface TermSnapshot {
@@ -227,6 +230,7 @@ function asInfo(raw: Record<string, unknown> | null): TermInfo | null {
     cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
     session_id: typeof raw.session_id === 'string' ? raw.session_id : '',
     alive: raw.alive !== false,
+    station: typeof raw.station === 'string' ? raw.station : '',
   }
 }
 
@@ -238,7 +242,11 @@ export type TermPlace =
   /** tare's own sessions: the router, or a project's orchestrator. Each is
    *  one conversation, opened if it is not and told the prompt if it is. */
   | { station: 'router'; prompt?: string }
-  | { station: 'project'; project: string; prompt?: string }
+  | { station: 'project'; project: string; prompt?: string
+      /** Say it to the project's standing orchestrator. Without this a prompt
+       *  starts a worker session for it; with no prompt either way the
+       *  orchestrator is simply opened. */
+      orchestrator?: boolean }
 
 /** Start Claude Code and show it. Answers with why not, when it cannot. */
 export async function openTerm(place: TermPlace): Promise<{ ok: boolean; detail: string }> {
@@ -362,7 +370,8 @@ export function mergeListed(
       ?? merged[merged.length - 1]?.id ?? null
   }
   const same = nextActive === active && merged.length === terms.length
-    && merged.every((t, i) => t.id === terms[i].id && t.alive === terms[i].alive && t.title === terms[i].title)
+    && merged.every((t, i) => t.id === terms[i].id && t.alive === terms[i].alive && t.title === terms[i].title
+      && t.station === terms[i].station)
   return same ? null : { terms: merged, active: nextActive }
 }
 

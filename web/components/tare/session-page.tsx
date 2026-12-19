@@ -13,7 +13,7 @@ import { Chevron, useNow } from './now-page'
  * One session, as the iPhone shows it: what was said, tool runs folded, and
  * a way to answer. The terminal is a click away for anything more.
  */
-export function SessionPage({ id, onBack }: { id: string; onBack: () => void }) {
+export function SessionPage({ id, onBack, backLabel = 'Now' }: { id: string; onBack: () => void; backLabel?: string }) {
   const { sessions, at, busy } = useSessions()
   const session = sessions.find(s => s.id === id) ?? null
   const terms = useSyncExternalStore(termStore.subscribe, termStore.get, termStore.get)
@@ -73,8 +73,8 @@ export function SessionPage({ id, onBack }: { id: string; onBack: () => void }) 
   return (
     <div className="tare-chrome h-full flex flex-col" style={{ background: IOS.ground, color: IOS.text }}>
       <div className="flex items-center gap-3 flex-shrink-0" style={{ padding: '14px 24px 12px', borderBottom: `1px solid ${IOS.separator}` }}>
-        <button className="ios-link flex items-center gap-1" onClick={onBack} title="Back to Now (Esc)">
-          <Chevron left /> Now
+        <button className="ios-link flex items-center gap-1" onClick={onBack} title={`Back to ${backLabel} (Esc)`}>
+          <Chevron left /> {backLabel}
         </button>
         <div className="flex-1 min-w-0 text-center">
           <div className="truncate" style={{ fontSize: 14, fontWeight: 600 }}>{session?.project ?? 'Session'}</div>

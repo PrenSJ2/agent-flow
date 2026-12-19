@@ -14,6 +14,7 @@ import { commandForKey, isMacApp, onMenu, type MenuCommand } from '@/lib/mac'
 import { Sidebar, type View } from './sidebar'
 import { NowPage } from './now-page'
 import { SessionPage } from './session-page'
+import { ProjectPage } from './project-page'
 import { IOS } from '@/lib/ios'
 
 const TITLES: Record<View, string> = { now: 'Now', agents: 'Map', sessions: 'Sessions', skills: 'Skills', memory: 'Memory' }
@@ -42,6 +43,9 @@ export function TareShell() {
   const [view, setViewState] = useState<View>('now')
   // The session open over Now, as the iPhone pushes one onto its stack.
   const [session, setSession] = useState<string | null>(null)
+  // The project open over Now: its master orchestrator's page. A worker
+  // opened from it goes back to it.
+  const [project, setProject] = useState<string | null>(null)
   useEffect(() => {
     const saved = window.localStorage.getItem('tare.view') as View | null
     if (saved && saved in TITLES) setViewState(saved)
@@ -49,12 +53,21 @@ export function TareShell() {
   const setView = useCallback((next: View) => {
     setViewState(next)
     setSession(null)
+    setProject(null)
     try { window.localStorage.setItem('tare.view', next) } catch { /* private mode */ }
   }, [])
   const openSession = useCallback((id: string) => {
     setViewState('now')
+    setProject(null)
     setSession(id)
   }, [])
+  const openProject = useCallback((name: string) => {
+    setViewState('now')
+    setSession(null)
+    setProject(name)
+  }, [])
+  // A worker opened from a project's page, which Back returns to.
+  const openWorker = useCallback((id: string) => setSession(id), [])
   const showCanvas = useCallback(() => setView('agents'), [setView])
   // Routes are kept current whatever tab is showing: the prompt bar can send
   // from any of them, and the canvas should already know when it is returned to.
@@ -173,7 +186,7 @@ export function TareShell() {
 
   return (
     <div className="w-full h-full flex overflow-hidden" style={{ background: IOS.ground }}>
-      {sidebar && <Sidebar view={view} onView={setView} inset={mac} openSession={session} onOpenSession={openSession} />}
+      {sidebar && <Sidebar view={view} onView={setView} inset={mac} project={project} onOpenProject={openProject} openSession={session} />}
       <div className="flex-1 min-w-0 flex flex-col">
       {/* The toolbar. In the Mac app it is the title bar too: it drags the
           window, and with the sidebar hidden it leaves the traffic lights
@@ -232,8 +245,13 @@ export function TareShell() {
           <div style={{ display: view === 'agents' ? 'block' : 'none', width: '100%', height: '100%' }}>
             <AgentVisualizer />
           </div>
-          {view === 'now' && !session && <NowPage onOpen={openSession} onMap={showCanvas} />}
-          {view === 'now' && session && <SessionPage id={session} onBack={() => setSession(null)} />}
+          {view === 'now' && !session && !project && <NowPage onOpen={openSession} onOpenProject={openProject} onMap={showCanvas} />}
+          {view === 'now' && !session && project && (
+            <ProjectPage name={project} onBack={() => setProject(null)} onOpenSession={openWorker} />
+          )}
+          {view === 'now' && session && (
+            <SessionPage id={session} backLabel={project ?? 'Now'} onBack={() => setSession(null)} />
+          )}
           {view === 'sessions' && <SessionsPage />}
           {view === 'skills' && <SkillsPage />}
           {view === 'memory' && <MemoryPage />}
