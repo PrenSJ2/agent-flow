@@ -159,17 +159,6 @@ export const FORCE = {
   velocityDecay: 0.4,
 } as const
 
-// ─── Tool slot placement config ─────────────────────────────────────────────
-
-export const TOOL_SLOT = {
-  maxRings: 5,
-  baseDistance: 100,
-  ringIncrement: 35,
-  baseSteps: 5,
-  stepsPerRing: 2,
-  fallbackDistance: 90,
-} as const
-
 // ─── Discovery card dimension helpers ───────────────────────────────────────
 
 export const DISC_CHAR_W = 5.5
@@ -194,7 +183,9 @@ export function getDiscoveryCardDimensions(label: string, contentLines: string[]
 
 // ─── Tool card dimension constant ───────────────────────────────────────────
 
-export const TOOL_MAX_CARD_W = 160
+/** One slot less a margin each side, so a card stays in its agent's column
+ *  (see `TOOL_STACK` in `lib/fleet-layout`). */
+export const TOOL_MAX_CARD_W = 148
 
 /** Blended $/M-token rate by model family (0.75 × input + 0.25 × output
  *  per-MTok pricing, the same weighting the original Sonnet-class rate used).

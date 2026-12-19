@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { COLORS } from '@/lib/colors'
 import { resolveTabColor } from '@/lib/tabcolor'
 import { useHarness } from '@/hooks/use-harness'
+import { useRef } from 'react'
+import { useReserve } from '@/lib/canvas-insets'
 
 /**
  * What is running in a shell right now, per project.
@@ -25,6 +27,9 @@ export function RunningShells() {
   const { data } = useHarness()
   const [open, setOpen] = useState(false)
 
+  const boxRef = useRef<HTMLDivElement>(null)
+  // Opened, the list is a panel: the canvas is laid out clear of it.
+  useReserve('running-shells', 'bottom', open, boxRef, 72 + 12)
   const shells = data?.shells
   if (!shells || shells.unavailable) return null
 
@@ -34,8 +39,9 @@ export function RunningShells() {
 
   return (
     <div
+      ref={boxRef}
       className="absolute font-mono"
-      style={{ bottom: 12, left: 12, zIndex: 30, maxWidth: 520 }}
+      style={{ bottom: 72, left: 12, zIndex: 30, maxWidth: 520 }}
     >
       <button
         onClick={() => setOpen(o => !o)}

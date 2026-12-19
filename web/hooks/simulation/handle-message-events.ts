@@ -2,6 +2,7 @@ import type { ContextBreakdown } from '@/lib/agent-types'
 import type { ConversationMessage } from './types'
 import { appendConversation, asString, asNumber, LABEL_LEN_NAME, LABEL_LEN_TASK, LABEL_LEN_BUBBLE, MAX_BUBBLES } from './types'
 import type { MutableEventState } from './process-event'
+import { sessionTitle, stripTag, tagOf } from '@/lib/session-namespace'
 
 export function handleMessage(
   payload: Record<string, unknown>,
@@ -18,12 +19,21 @@ export function handleMessage(
     role === 'thinking' ? 'thinking' :
     'assistant'
 
-  // Rename main agent to the first user message (more recognizable than "orchestrator")
+  // Rename main agent to the first user message (more recognizable than "orchestrator").
+  // The session's tag is kept in front: it is how the canvas finds which
+  // session a node belongs to (its colour, its label), and a prompt with a
+  // `/` in it would otherwise be read as one.
   if (role === 'user') {
     const msgAgentForName = state.agents.get(agentName)
     if (msgAgentForName && msgAgentForName.isMain && msgAgentForName.name === agentName) {
-      const shortName = content.slice(0, LABEL_LEN_NAME).replace(/\n/g, ' ').trim()
-      state.agents.set(agentName, { ...msgAgentForName, name: shortName || agentName, task: content.slice(0, LABEL_LEN_TASK) })
+      const tag = tagOf(agentName)
+      const folder = tag.includes('#') ? tag.slice(0, tag.lastIndexOf('#')) : tag
+      const title = sessionTitle(content, folder || stripTag(agentName), LABEL_LEN_NAME)
+      state.agents.set(agentName, {
+        ...msgAgentForName,
+        name: tag ? `${tag}/${title}` : title,
+        task: content.slice(0, LABEL_LEN_TASK),
+      })
     }
   }
 

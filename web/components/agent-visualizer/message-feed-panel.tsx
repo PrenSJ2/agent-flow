@@ -1,11 +1,13 @@
 'use client'
 
+import { stripTag } from '@/lib/session-namespace'
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Agent, Z, type AgentState } from '@/lib/agent-types'
 import { COLORS, ROLE_COLORS, getStateColor } from '@/lib/colors'
 import type { ConversationMessage } from '@/hooks/simulation/types'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { useVirtualList } from '@/hooks/use-virtual-list'
+import { useReserve } from '@/lib/canvas-insets'
 
 interface MessageFeedPanelProps {
   conversations: Map<string, ConversationMessage[]>
@@ -176,6 +178,8 @@ export function MessageFeedPanel({
   }, [selectedAgentId])
 
   const panelRef = useRef<HTMLDivElement>(null)
+  // Expanded it is a panel: the canvas is laid out clear of it.
+  useReserve('message-feed', 'left', expanded, panelRef, 24)
   const collapsePanel = useCallback(() => setExpanded(false), [])
   useClickOutside(panelRef, collapsePanel)
 
@@ -185,7 +189,7 @@ export function MessageFeedPanel({
   if (!expanded) {
     if (!latestMessage) return null
     const agent = agents.get(latestMessage.agentId)
-    const agentName = agent?.name ?? latestMessage.agentId
+    const agentName = stripTag(agent?.name ?? latestMessage.agentId)
     const role = ROLE_COLORS[latestMessage.type] ?? ROLE_COLORS.assistant
     const preview = latestMessage.content.replace(/\n/g, ' ').slice(0, PREVIEW_MAX)
 
@@ -284,7 +288,7 @@ export function MessageFeedPanel({
                     <MessageRow
                       message={msg}
                       agentId={msg.agentId}
-                      agentName={agents.get(msg.agentId)?.name ?? msg.agentId}
+                      agentName={stripTag(agents.get(msg.agentId)?.name ?? msg.agentId)}
                       showAgent={activeTab === 'all'}
                       isSelected={selectedAgentId === msg.agentId}
                       onClick={() => { onAgentClick(msg.agentId); setExpanded(false) }}

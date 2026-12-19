@@ -6,6 +6,8 @@ import { COLORS } from '@/lib/colors'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { clampPopupPosition } from '@/lib/clamp-popup-position'
 import { GlassCard } from './glass-card'
+import { useId } from 'react'
+import { useReserve, type Side } from '@/lib/canvas-insets'
 
 // ─── Stop Propagation Handlers ──────────────────────────────────────────────
 // Prevents canvas drag/click events from firing when interacting with panels
@@ -104,14 +106,22 @@ interface SlidingPanelProps {
   className?: string
   style?: React.CSSProperties
   children: ReactNode
+  /** The edge it hangs from: the canvas is laid out clear of it while open. */
+  reserve?: Side
 }
 
 export function SlidingPanel({
   visible, position, axis = 'X', offset = 20,
-  zIndex, width, className = '', style, children,
+  zIndex, width, className = '', style, children, reserve,
 }: SlidingPanelProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const key = useId()
+  const edge = reserve ? position[reserve] : 0
+  // Its distance from the edge, and the same again as a gap to the shapes.
+  useReserve(key, reserve, visible, ref, (typeof edge === 'number' ? edge : 0) + 12)
   return (
     <div
+      ref={ref}
       className={`absolute transition-all duration-300 ${className}`}
       style={{
         ...position,

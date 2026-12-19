@@ -79,6 +79,44 @@ You can also point Agent Flow at a JSONL event log file:
 1. Set `agentVisualizer.eventLogPath` in your VS Code settings to the path of a `.jsonl` file
 2. Agent Flow will tail the file and visualize events as they arrive
 
+## Routing view (tare console)
+
+The **ALL** tab is also where a prompt typed into tare is shown being routed.
+tare does not answer a prompt with a chat session: a machine-level *router*
+picks the project, and that project's *orchestrator* continues a session or
+starts one. Each is a decision that writes a record, and this view draws the
+records.
+
+- **The router** sits at the centre of the ALL canvas. Around it, one hub per
+  project (its orchestrator), and beyond each hub that project's sessions, so
+  sessions are grouped by project instead of spread round one ring.
+- **Each route** is drawn router -> project -> session, coloured by how it
+  ended: delivered, waiting (routed or planned but nothing launched), or
+  stopped. A route the router could not decide (`ambiguous`, `none`) stops at
+  the router; one a project's orchestrator refused stops at that project. The
+  most recent route, or the selected one, shows its prompt travelling.
+- **Select** the router, a project or a route to read it: the reason for each
+  hop, the candidates the router considered, the command that ran or would
+  run, and the knowledge (preferences and findings) attached to the prompt.
+- **The prompt box** sends a prompt to the router. *launch* is off by default,
+  so sending decides where the prompt would go and starts nothing; tick it to
+  start or continue a headless session. It resets to off after every send.
+
+It reads `GET /api/routes` and posts to `POST /api/prompt` on the tare console
+at `http://127.0.0.1:4242`. When that is not there the canvas says which of
+three things is wrong rather than showing nothing: the console is not running,
+the console predates routing, or the console reports that the router is not
+installed.
+
+To see the view without a console, open the page with `?routes=fixture`. That
+draws eight built-in sample records, one for each way a route can end
+(`web/lib/routing/fixture.ts`); the prompt box still talks to the real console.
+
+The code is in `web/lib/routing/` (record shapes, reading a route as a path,
+grouping, layout, the API), `web/components/agent-visualizer/routing/` (prompt
+box and panel) and `web/components/agent-visualizer/canvas/draw-routing.ts`.
+Its tests are `app/src/routing.test.ts`, run by `pnpm test`.
+
 ## Commands
 
 | Command | Description |

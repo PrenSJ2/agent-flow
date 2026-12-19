@@ -1,5 +1,6 @@
 'use client'
 
+import { stripTag } from '@/lib/session-namespace'
 import { CARD, Z, type AgentState } from '@/lib/agent-types'
 import { COLORS, getStateColor } from '@/lib/colors'
 import { TranscriptMessage } from './transcript-message'
@@ -32,6 +33,7 @@ export function AgentChatPanel({
     <SlidingPanel
       visible={visible}
       position={{ bottom: 64, right: 12 }}
+      reserve="right"
       zIndex={Z.chatPanel}
       width={CARD.chat.width}
       {...stopPropagationHandlers}
@@ -43,7 +45,7 @@ export function AgentChatPanel({
             style={{ background: stateColor, boxShadow: `0 0 6px ${stateColor}` }}
           />
           <span className="text-[10px] font-mono tracking-wider" style={{ color: COLORS.textPrimary }}>
-            {agentName.toUpperCase()}
+            {stripTag(agentName).toUpperCase()}
           </span>
           <span className="text-[12px] font-mono capitalize" style={{ color: stateColor }}>
             {agentState}

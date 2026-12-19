@@ -1,4 +1,6 @@
 import { useState, useCallback, useRef, useEffect, type MutableRefObject } from 'react'
+import { parseRoot } from '@/lib/routing/scene'
+import { showSession } from '@/lib/term/store'
 import { Agent, ToolCallNode, Discovery, ANIM } from '@/lib/agent-types'
 import { CAMERA } from '@/lib/canvas-constants'
 import {
@@ -8,6 +10,8 @@ import {
   findDiscoveryAt as findDiscoveryAtPure,
 } from '@/components/agent-visualizer/canvas/index'
 import type { Transform } from './use-canvas-camera'
+import { approachTitleAt } from '@/lib/routing/approach'
+import { routingStore } from '@/lib/routing/store'
 
 interface InteractionCallbacks {
   onAgentClick: (agentId: string | null) => void
@@ -97,6 +101,13 @@ export function useCanvasInteraction({
       lastHoveredIdRef.current = hoveredId
       drawPropsRef.current.onAgentHover(hoveredId)
     }
+    // A session without an agent lights up under the pointer like one with.
+    if (hoveredId) routingStore.hover(NaN, NaN)
+    else routingStore.hover(pos.x, pos.y)
+    // The approach badges' reasons, as the canvas's own tooltip.
+    const tip = approachTitleAt(pos.x, pos.y)
+    const target = e.currentTarget as HTMLElement
+    if (target.title !== tip) target.title = tip
     const dragging = isDraggingRef.current
     const dragTarget = dragTargetRef.current
     if (dragging && dragTarget) {
@@ -144,8 +155,22 @@ export function useCanvasInteraction({
       const pos = screenToCanvas(e.clientX, e.clientY)
       const agentId = findAgentAt(pos.x, pos.y)
       const p = drawPropsRef.current
-      if (agentId) {
+      // Agents first: a session root is both an agent and the end of a route,
+      // and clicking it has always meant the agent. A routing node only takes
+      // the click when no agent is under it; any click it does not take
+      // clears the routing selection, so the two panels never both stay open.
+      const onRoutingNode = !agentId && routingStore.click(pos.x, pos.y)
+      if (agentId) routingStore.select(null)
+      if (onRoutingNode) {
+        p.onAgentClick(null)
+        p.onToolCallClick?.(null)
+        p.onDiscoveryClick?.(null)
+      } else if (agentId) {
         p.onAgentClick(agentId)
+        // A session's own node also brings up its Claude Code tab, when it
+        // is one of the sessions open in the panel.
+        const root = parseRoot(agentId)
+        if (root && agentId.endsWith('/orchestrator')) showSession(root.short)
       } else {
         const bubbleAgentId = findBubbleAgentAt(pos.x, pos.y)
         if (bubbleAgentId) {

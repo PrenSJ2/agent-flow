@@ -19,6 +19,7 @@ import {
   drawDiscoveries, drawDiscoveryConnections,
   drawCostLabels, drawCostSummaryPanel,
   detectStateChanges as detectStateChangesPure,
+  drawRouting,
 } from './canvas/index'
 import { useCanvasCamera } from '@/hooks/use-canvas-camera'
 import { useCanvasInteraction } from '@/hooks/use-canvas-interaction'
@@ -140,6 +141,10 @@ export function AgentCanvas({
       for (const entry of entries) {
         const w = entry.contentRect.width
         const h = entry.contentRect.height
+        // Hidden behind another tab, the container measures 0 by 0. That is
+        // not a size to lay anything out for: the camera would fit the whole
+        // canvas into nothing and still be there when the tab came back.
+        if (w === 0 || h === 0) continue
         setDimensions({ width: w, height: h })
         bloomRef.current?.resize(w * dpr, h * dpr)
       }
@@ -265,12 +270,15 @@ export function AgentCanvas({
         edgeLookupCacheRef.current = { particles, edges, activeEdgeIds, edgeMap }
       }
 
+      // Router, project hubs and routes: under everything, so an agent that
+      // drifts over a link is still fully readable. A no-op off the ALL view.
+      drawRouting(ctx, agents, timeRef.current)
       drawDiscoveryConnections(ctx, discoveries, agents)
       drawEdges(ctx, edges, agents, toolCalls, activeEdgeIds, timeRef.current)
       drawToolCalls(ctx, toolCalls, timeRef.current, selectedToolCallId)
       drawDiscoveries(ctx, discoveries, agents, selectedDiscoveryId)
       drawAgents(ctx, agents, selectedAgentId, hoveredAgentId, showStats, timeRef.current)
-      drawMessageBubblesWorld(ctx, agents, simTimeRef.current)
+      drawMessageBubblesWorld(ctx, agents, simTimeRef.current, toolCalls)
       if (showCostOverlay) drawCostLabels(ctx, agents, toolCalls)
       drawParticles(ctx, particles, edgeMap, agents, toolCalls, timeRef.current)
       drawEffects(ctx, effectsRef.current)

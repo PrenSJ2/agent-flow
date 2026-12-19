@@ -12,7 +12,8 @@ import { HookServer } from '../extension/src/hook-server'
 import { AgentEvent, SessionInfo, WatchedSession } from '../extension/src/protocol'
 import { TranscriptParser } from '../extension/src/transcript-parser'
 import { readNewFileLines, foldPathCase } from '../extension/src/fs-utils'
-import { scanSubagentsDir, readSubagentNewLines } from '../extension/src/subagent-watcher'
+import { scanSubagentsDir, readSubagentNewLines, listSubagentFiles } from '../extension/src/subagent-watcher'
+import { placementOf, cwdOfLine } from '../extension/src/worktree'
 import { handlePermissionDetection } from '../extension/src/permission-detection'
 import { CodexSessionWatcher } from '../extension/src/codex-session-watcher'
 import {
@@ -133,15 +134,47 @@ function broadcastSessionLifecycle(type: 'started' | 'ended' | 'updated', sessio
     broadcast(JSON.stringify({
       type: 'session-started',
       session: {
-        id: sessionId, label, cwd: sessions.get(sessionId)?.cwd,
+        id: sessionId, label, ...whereIs(sessionId),
         status: 'active', startTime: Date.now(), lastActivityTime: Date.now(),
       } as SessionInfo,
     }))
   } else if (type === 'ended') {
     broadcast(JSON.stringify({ type: 'session-ended', sessionId }))
   } else if (type === 'updated') {
-    broadcast(JSON.stringify({ type: 'session-updated', sessionId, label }))
+    broadcast(JSON.stringify({ type: 'session-updated', sessionId, label, ...whereIs(sessionId) }))
   }
+}
+
+/** Where a session runs, as the session list and lifecycle messages carry it. */
+function whereIs(sessionId: string): Pick<SessionInfo, 'cwd' | 'project' | 'worktree'> {
+  const session = sessions.get(sessionId)
+  if (!session) return {}
+  return {
+    cwd: session.cwd,
+    ...(session.project ? { project: session.project } : {}),
+    ...(session.worktree ? { worktree: session.worktree } : {}),
+  }
+}
+
+/**
+ * Record the directory a session works in, and whether that is a git worktree.
+ *
+ * The transcript records it on every line, which beats decoding the project
+ * directory's name: that encoding turns `.claude/worktrees/x` into dashes and
+ * cannot be read back. It also changes mid-session when Claude Code enters a
+ * worktree. Returns true when anything changed.
+ */
+function placeSession(session: WatchedSession, cwd: string | undefined): boolean {
+  if (!cwd) return false
+  const placed = placementOf(cwd)
+  const project = placed?.worktree ? placed.project : undefined
+  const worktree = placed?.worktree ?? undefined
+  const changed = cwd !== session.cwd || project !== session.project
+    || JSON.stringify(worktree) !== JSON.stringify(session.worktree)
+  session.cwd = cwd
+  session.project = project
+  session.worktree = worktree
+  return changed
 }
 
 // ─── Session watcher ────────────────────────────────────────────────────────
@@ -250,6 +283,14 @@ function watchSession(sessionId: string, filePath: string) {
   const catchUpEntries = parser.prescanExistingContent(filePath, stat.size, session)
   session.fileSize = stat.size
   parser.extractSessionLabel(catchUpEntries, session)
+  // The transcript's own record of where it runs, newest first, over the
+  // directory name decoded above.
+  let recorded: string | undefined
+  for (let i = catchUpEntries.length - 1; i >= 0 && !recorded; i--) {
+    const cwd = (catchUpEntries[i] as { cwd?: unknown }).cwd
+    if (typeof cwd === 'string' && cwd) recorded = cwd
+  }
+  placeSession(session, recorded ?? session.cwd)
 
   broadcastSessionLifecycle('started', sessionId, session.label)
   broadcastEvent({
@@ -288,9 +329,13 @@ function readNewLines(sessionId: string) {
   const result = readNewFileLines(session.filePath, session.fileSize)
   if (!result) return
   session.fileSize = result.newSize
+  let lastCwd: string | undefined
   for (const line of result.lines) {
+    lastCwd = cwdOfLine(line) ?? lastCwd
     parser.processTranscriptLine(line, ORCHESTRATOR_NAME, session.pendingToolCalls, session.seenToolUseIds, sessionId, session.seenMessageHashes)
   }
+  // A session that entered (or left) a worktree says so.
+  if (placeSession(session, lastCwd)) broadcastSessionLifecycle('updated', sessionId, session.label)
 
   handlePermissionDetection(watcherDelegate, ORCHESTRATOR_NAME, session.pendingToolCalls, session, sessionId, session.sessionCompleted, true)
   scanSubagentsDir(watcherDelegate, parser, sessionId)
@@ -336,9 +381,10 @@ function scanForActiveSessions(workspace: string) {
         const subagentsDir = path.join(dirPath, sessionId, 'subagents')
         try {
           if (fs.existsSync(subagentsDir)) {
-            for (const subFile of fs.readdirSync(subagentsDir)) {
-              if (!subFile.endsWith('.jsonl')) continue
-              const subStat = fs.statSync(path.join(subagentsDir, subFile))
+            // Workflow agents too, one level down: a session whose only
+            // recent writes are its workflow's agents is still working.
+            for (const subPath of listSubagentFiles(subagentsDir)) {
+              const subStat = fs.statSync(subPath)
               if (subStat.mtimeMs > newestMtime) newestMtime = subStat.mtimeMs
             }
           }
@@ -525,7 +571,7 @@ export async function createRelay(options: RelayOptions): Promise<Relay> {
           // `cwd` here as well as on the lifecycle broadcast: this is the
           // path a page load takes, so omitting it left every existing tab
           // unnamed while only newly started ones got a repository.
-          id: session.sessionId, label: session.label, cwd: session.cwd,
+          id: session.sessionId, label: session.label, ...whereIs(session.sessionId),
           status: session.sessionCompleted ? 'completed' : 'active',
           startTime: session.sessionStartTime, lastActivityTime: session.lastActivityTime,
         })

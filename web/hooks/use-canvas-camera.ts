@@ -1,6 +1,8 @@
 import { useRef, useEffect, useCallback, type MutableRefObject } from 'react'
 import { Agent, ToolCallNode, Discovery, ANIM, NODE } from '@/lib/agent-types'
 import { BUBBLE_HOLD, BUBBLE_FADE_OUT, BUBBLE_MAX_W, TOOL_CARD_W, TOOL_CARD_H, DISC_BOUNDS_HALF_W, DISC_BOUNDS_HALF_H } from '@/lib/canvas-constants'
+import { routingStore } from '@/lib/routing/store'
+import { ROUTING_GEOMETRY } from '@/lib/routing/layout'
 
 /** Extra padding added to agent node radii for auto-fit bounding box */
 const AUTOFIT_AGENT_PADDING = 22
@@ -50,8 +52,9 @@ export function useCanvasCamera({
     toolCalls: Map<string, ToolCallNode> | null
     discoveries: Discovery[] | null
     selectedAgentId: string | null
+    routingKey: string
     result: Transform | null
-  }>({ agents: null, toolCalls: null, discoveries: null, selectedAgentId: null, result: null })
+  }>({ agents: null, toolCalls: null, discoveries: null, selectedAgentId: null, routingKey: '', result: null })
 
   // Initialize transform centered on first agents
   useEffect(() => {
@@ -78,7 +81,17 @@ export function useCanvasCamera({
 
   const computeFitTransform = useCallback((): Transform | null => {
     const { agents, toolCalls, discoveries, dimensions, selectedAgentId } = drawPropsRef.current
-    if (agents.size === 0) return null
+    // The router and project hubs are on the canvas without being agents, so
+    // they are fitted too -- and on ALL with nothing running they are all
+    // there is. Keyed by value: they move with the layout, not with a new Map.
+    const routing = routingStore.bounds()
+    // The routes panel opens over the right of the canvas whenever something
+    // in the routing view is selected; the tree is fitted into what is left.
+    const sideReserve = 0 // the canvas is laid out beside open panels, not under them
+    const routingKey = routing
+      ? `${Math.round(routing.minX)},${Math.round(routing.maxX)},${Math.round(routing.minY)},${Math.round(routing.maxY)},${sideReserve},${dimensions.width}x${dimensions.height}`
+      : `${dimensions.width}x${dimensions.height}`
+    if (agents.size === 0 && !routing) return null
 
     // Return cached result if inputs haven't changed (reference equality —
     // React creates new Map/array objects on state updates, so same ref = same data)
@@ -86,7 +99,8 @@ export function useCanvasCamera({
     if (cache.agents === agents
       && cache.toolCalls === toolCalls
       && cache.discoveries === discoveries
-      && cache.selectedAgentId === selectedAgentId) {
+      && cache.selectedAgentId === selectedAgentId
+      && cache.routingKey === routingKey) {
       return cache.result
     }
 
@@ -139,8 +153,16 @@ export function useCanvasCamera({
         maxY = Math.max(maxY, disc.y + DISC_BOUNDS_HALF_H)
       }
     }
+    // Not when the view is focused on one agent's subtree: that is a request
+    // to look closely at part of the canvas, and the hubs would undo it.
+    if (routing && !focusScope) {
+      minX = Math.min(minX, routing.minX)
+      maxX = Math.max(maxX, routing.maxX)
+      minY = Math.min(minY, routing.minY)
+      maxY = Math.max(maxY, routing.maxY)
+    }
     if (minX === Infinity) {
-      fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, result: null }
+      fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, routingKey, result: null }
       return null
     }
     const padding = ANIM.viewportPadding
@@ -148,13 +170,19 @@ export function useCanvasCamera({
     const boundsH = maxY - minY + padding * 2
     const centerX = (minX + maxX) / 2
     const centerY = (minY + maxY) / 2
-    const scale = Math.min(dimensions.width / boundsW, dimensions.height / boundsH, 2)
+    // On ALL the tree is fitted clear of the timeline bar at the bottom of
+    // the canvas; fitting to the full height puts the lowest row under it.
+    const usableH = Math.max(240, dimensions.height - (routing ? ROUTING_GEOMETRY.bottomReserve : 0))
+    // Only where there is room to give: on a narrow window the panel covers
+    // most of the canvas whatever is done, and squeezing the tree helps nobody.
+    const usableW = dimensions.width - sideReserve >= 520 ? dimensions.width - sideReserve : dimensions.width
+    const scale = Math.min(usableW / boundsW, usableH / boundsH, 2)
     const result = {
-      x: dimensions.width / 2 - centerX * scale,
-      y: dimensions.height / 2 - centerY * scale,
+      x: usableW / 2 - centerX * scale,
+      y: usableH / 2 - centerY * scale,
       scale,
     }
-    fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, result }
+    fitCacheRef.current = { agents, toolCalls, discoveries, selectedAgentId, routingKey, result }
     return result
   }, [getDescendantIds, drawPropsRef, simTimeRef])
 

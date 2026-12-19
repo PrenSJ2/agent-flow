@@ -1,4 +1,5 @@
 import type { SimulationState } from './types'
+import { respaceRoots } from './handle-agent-events'
 import {
   TOOL_MIN_DISPLAY_S, TOOL_MAX_RUNNING_S,
   DISCOVERY_HOLD_S, DISCOVERY_LERP_SPEED,
@@ -100,6 +101,11 @@ function cleanupFaded(
     const fadedSet = new Set(fadedAgentIds)
     for (const id of fadedAgentIds) newAgents.delete(id)
     filteredEdges = filteredEdges.filter(e => !fadedSet.has(e.from) && !fadedSet.has(e.to))
+    // The columns they held close up. Copies, so the frame being replaced
+    // is left as it was.
+    for (const [id, agent] of newAgents) newAgents.set(id, { ...agent })
+    if (newToolCalls === originalToolCalls) newToolCalls = new Map(originalToolCalls)
+    respaceRoots({ agents: newAgents, toolCalls: newToolCalls })
   }
 
   // Cleanup faded tool calls (opacity <= 0) and their edges

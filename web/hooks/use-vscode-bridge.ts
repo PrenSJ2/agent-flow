@@ -4,6 +4,10 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { vscodeBridge, type ConnectionStatus, type AgentEvent, type SessionInfo } from '@/lib/vscode-bridge'
 import { SimulationEvent } from '@/lib/agent-types'
 import { ALL_SESSIONS, namespaceEvent, sessionTag } from '@/lib/session-namespace'
+import { publishWorktrees } from '@/lib/worktree'
+
+/** False in the scripted demo, which has one canvas and no router. */
+const OVERVIEW_IS_HOME = process.env.NEXT_PUBLIC_DEMO === '0'
 
 /** Where the follow preference is remembered between reloads. */
 const FOLLOW_KEY = 'tare.followSessions'
@@ -72,6 +76,48 @@ export function useVSCodeBridge(): BridgeHookResult {
   // list update.
   const sessionTagsRef = useRef<Map<string, string>>(new Map())
   const sessionsRef = useRef<SessionInfo[]>([])
+
+  /**
+   * Change the session list, and the ref, together.
+   *
+   * The ref is read outside React: `onEvent` decides whether an event is for a
+   * live session, and `flushAllSessions` decides which sessions ALL replays.
+   * That replay runs in a layout effect, in the same commit as the session
+   * list change that asked for it, before the passive effect that used to copy
+   * `sessions` into the ref. So it read the list from before the change: a
+   * session that had just started or woken up was not live yet as far as the
+   * replay knew, its history was skipped, the canvas had been cleared, and
+   * every event after that for its root found no node to land on. Its tool
+   * calls and messages were dropped and its subagents floated free of it.
+   */
+  const commitSessions = useCallback((update: (prev: SessionInfo[]) => SessionInfo[]) => {
+    const next = update(sessionsRef.current)
+    if (next === sessionsRef.current) return
+    sessionsRef.current = next
+    setSessions(next)
+    // Which session roots on the shared canvas are drawn as worktrees.
+    publishWorktrees(next.map(s => [
+      sessionTagsRef.current.get(s.id) ?? sessionTag(s, s.id), s.worktree,
+    ] as const))
+  }, [])
+
+  /**
+   * Forget a session's tag if it was made before the session was known.
+   *
+   * A session's first event is usually its SessionStart hook, which reaches
+   * the page before the relay has found the transcript and announced the
+   * session with its working directory. The tag made then has no project in
+   * it, so the session was filed under no project on ALL for as long as it
+   * ran. Recomputed here instead; this only happens as a session starts or
+   * wakes up, which redraws ALL from the buffers anyway, so no live node is
+   * renamed under anyone's feet.
+   */
+  const retag = (session: SessionInfo) => {
+    const known = sessionTagsRef.current.get(session.id)
+    if (known && !known.includes('#') && sessionTag(session, session.id) !== known) {
+      sessionTagsRef.current.delete(session.id)
+    }
+  }
 
   // Following is on by default because it is what the view has always done,
   // and off is the deliberate choice. Persisted: having to turn it off again
@@ -159,7 +205,9 @@ export function useVSCodeBridge(): BridgeHookResult {
       // Skip if a session switch is pending — useLayoutEffect will flush
       // from the session buffer once the simulation state is swapped.
       const selected = selectedSessionIdRef.current
-      if (selected === ALL_SESSIONS && event.sessionId && !sessionSwitchPendingRef.current) {
+      const idleOnAll = selected === ALL_SESSIONS && event.sessionId
+        && sessionsRef.current.find(s => s.id === event.sessionId)?.status === 'completed'
+      if (selected === ALL_SESSIONS && event.sessionId && !sessionSwitchPendingRef.current && !idleOnAll) {
         // Namespaced on the way into the shared simulation; the per-session
         // buffer above keeps the original, so switching back to one session
         // still replays untagged names.
@@ -184,7 +232,7 @@ export function useVSCodeBridge(): BridgeHookResult {
         const saved = dismissedSessionsRef.current.get(event.sessionId)
         dismissedSessionsRef.current.delete(event.sessionId)
         if (saved) {
-          setSessions(prev => {
+          commitSessions(prev => {
             if (prev.find(s => s.id === saved.id)) return prev
             return [...prev, { ...saved, status: 'active' as const, lastActivityTime: Date.now() }]
           })
@@ -208,7 +256,8 @@ export function useVSCodeBridge(): BridgeHookResult {
     const unsubSession = bridge.onSession((type, data) => {
       if (type === 'reset') {
         // Panel was reopened — clear all stale state
-        setSessions([])
+        commitSessions(() => [])
+        sessionTagsRef.current.clear()
         setSelectedSessionId(null)
         selectedSessionIdRef.current = null
         pendingEventsRef.current.length = 0
@@ -220,7 +269,11 @@ export function useVSCodeBridge(): BridgeHookResult {
       }
       if (type === 'list') {
         const sessionList = data as SessionInfo[]
-        setSessions(sessionList)
+        // The ref as well (see `commitSessions`): choosing the overview below
+        // replays every session's events in a layout effect, and the replay
+        // names each agent after its session's project from this list.
+        for (const session of sessionList) retag(session)
+        commitSessions(() => sessionList)
         // Auto-select: prefer active sessions, then most recently active.
         // Only set selection — useLayoutEffect handles flushing events.
         if (!selectedSessionIdRef.current && sessionList.length > 0) {
@@ -230,7 +283,10 @@ export function useVSCodeBridge(): BridgeHookResult {
             if (aActive !== bActive) return bActive - aActive
             return b.lastActivityTime - a.lastActivityTime
           })
-          const autoId = sorted[0].id
+          // Where the page talks to a live relay the overview is home: every
+          // live session and the router. Chosen here, once the sessions are
+          // known, because their names on the shared canvas come from this list.
+          const autoId = OVERVIEW_IS_HOME ? ALL_SESSIONS : sorted[0].id
           sessionSwitchPendingRef.current = true
           pendingEventsRef.current.length = 0
           selectedSessionIdRef.current = autoId
@@ -238,7 +294,8 @@ export function useVSCodeBridge(): BridgeHookResult {
         }
       } else if (type === 'started') {
         const session = data as SessionInfo
-        setSessions(prev => {
+        retag(session)
+        commitSessions(prev => {
           const existing = prev.find(s => s.id === session.id)
           if (existing) {
             // Session resumed after inactivity — mark active again
@@ -266,13 +323,17 @@ export function useVSCodeBridge(): BridgeHookResult {
           setSelectedSessionId(session.id)
         }
       } else if (type === 'updated') {
-        const { sessionId, label } = data as { sessionId: string; label: string }
-        setSessions(prev => prev.map(s =>
-          s.id === sessionId ? { ...s, label } : s
+        const { sessionId, label, ...where } = data as { sessionId: string; label: string } & Partial<SessionInfo>
+        // A session that moved into or out of a worktree reports where it
+        // is now; with no worktree in the message it is in none.
+        commitSessions(prev => prev.map(s =>
+          s.id !== sessionId ? s
+            : where.cwd ? { ...s, label, ...where, project: where.project, worktree: where.worktree }
+            : { ...s, label }
         ))
       } else if (type === 'ended') {
         const sessionId = data as string
-        setSessions(prev => prev.map(s =>
+        commitSessions(prev => prev.map(s =>
           s.id === sessionId ? { ...s, status: 'completed' as const } : s
         ))
       }
@@ -329,13 +390,19 @@ export function useVSCodeBridge(): BridgeHookResult {
    * the simulation advances its clock from event times, so replaying one
    * session to its end before starting the next would make the second appear
    * to happen entirely after the first.
+   *
+   * Reads `sessionsRef`, which `commitSessions` keeps current: this runs in a
+   * layout effect, before any passive effect of the same commit.
    */
-  useEffect(() => { sessionsRef.current = sessions }, [sessions])
-
   const flushAllSessions = useCallback(() => {
     sessionSwitchPendingRef.current = false
     const merged: SimulationEvent[] = []
+    // Live sessions only. Every finished session's fleet stayed on the
+    // shared canvas, so ALL spread out over a day's worth of idle agents.
+    // With nothing live, fall back to everything rather than an empty view.
+    const live = new Set(sessionsRef.current.filter(s => s.status === 'active').map(s => s.id))
     for (const [sessionId, buffered] of sessionEventsRef.current) {
+      if (live.size > 0 && !live.has(sessionId)) continue
       const tag = tagFor(sessionId)
       for (const event of buffered) merged.push(namespaceEvent(event, tag))
     }
@@ -360,7 +427,7 @@ export function useVSCodeBridge(): BridgeHookResult {
   const dismissedSessionsRef = useRef<Map<string, SessionInfo>>(new Map())
 
   const removeSession = useCallback((sessionId: string) => {
-    setSessions(prev => {
+    commitSessions(prev => {
       const session = prev.find(s => s.id === sessionId)
       if (session) { dismissedSessionsRef.current.set(sessionId, session) }
       return prev.filter(s => s.id !== sessionId)
@@ -371,7 +438,7 @@ export function useVSCodeBridge(): BridgeHookResult {
       next.delete(sessionId)
       return next
     })
-  }, [])
+  }, [commitSessions])
 
   const bridgeOpenFile = useCallback((filePath: string, line?: number) => {
     vscodeBridge?.openFile(filePath, line)

@@ -1,83 +1,37 @@
 import {
   type Agent,
+  type ToolCallNode,
   type TimelineEntry,
   emptyContextBreakdown,
 } from '@/lib/agent-types'
 import { COLORS } from '@/lib/colors'
-import { AGENT_SPAWN_DISTANCE, ROOT_SPACING } from '@/lib/canvas-constants'
+import { ROOT_SPACING } from '@/lib/canvas-constants'
 import { pushTimelineBlock, type ProcessEventContext, type MutableEventState } from './process-event'
 import { edgeId, asString, asBoolean } from './types'
-
-function countRoots(state: MutableEventState, exclude: string): number {
-  let n = 0
-  for (const a of state.agents.values()) if (!a.parentId && a.id !== exclude) n++
-  return n
-}
+import { compareRootsByProject } from '@/lib/routing/scene'
+import { layoutFleets, positionsOf, carryToolCalls } from '@/lib/fleet-layout'
+import { routingStore } from '@/lib/routing/store'
 
 /**
- * Lay every session root out evenly on one ring.
+ * Lay the whole canvas out again: session roots in rows, each one's agents
+ * fanned out beneath it (see `layoutFleets`).
  *
- * Called whenever a root appears, because the ring's size depends on how many
- * there are: placing each new root at the widest gap and leaving the others
- * alone gave a lumpy ring whose radius was chosen for whatever the count
- * happened to be at the time.
+ * Called whenever an agent appears or leaves, because every column's width
+ * depends on what is under it. Roots are ordered by project first, so one
+ * project's sessions sit side by side, and the order is stable, so an
+ * arriving root does not permute the ones already placed.
  *
- * The radius is derived from the neighbour spacing rather than fixed --
- * `spacing / (2 sin(pi/n))` is the circle on which n points sit exactly
- * `spacing` apart -- so two sessions sit close together and twelve spread out
- * only as far as they must. A fixed radius does the opposite: needlessly wide
- * for two, cramped for twelve.
- *
- * Children move with their root. Without that the re-layout tears each fleet
- * apart and leaves subagents orbiting where their parent used to be.
- *
- * A pinned root is one the operator dragged somewhere deliberately, so it is
- * left exactly where it was put and simply takes its place in the order.
+ * On the ALL view the roots go in project columns, each as wide as what the
+ * project shows: its sessions, their bubble lanes, and its closed sessions,
+ * which the routing view knows about and the simulation does not.
  */
-export function respaceRoots(state: MutableEventState): void {
+export function respaceRoots(state: { agents: Map<string, Agent>; toolCalls?: Map<string, ToolCallNode> }): void {
+  const before = positionsOf(state.agents.values())
   const roots = []
-  for (const a of state.agents.values()) if (!a.parentId) roots.push(a)
-  if (roots.length < 2) return
-
-  // Stable order, so an arriving root does not permute the ones already
-  // placed and send every fleet sliding to a new spoke.
-  roots.sort((a, b) => (a.spawnTime - b.spawnTime) || a.id.localeCompare(b.id))
-
-  const n = roots.length
-  const radius = ROOT_SPACING / (2 * Math.sin(Math.PI / n))
-
-  // Which root each agent belongs to, so children can be carried along.
-  const rootOf = new Map<string, string>()
-  for (const agent of state.agents.values()) {
-    let cursor = agent
-    const seen = new Set<string>()
-    while (cursor.parentId && !seen.has(cursor.id)) {
-      seen.add(cursor.id)
-      const parent = state.agents.get(cursor.parentId)
-      if (!parent) break
-      cursor = parent
-    }
-    rootOf.set(agent.id, cursor.id)
-  }
-
-  const shift = new Map<string, { dx: number; dy: number }>()
-  roots.forEach((root, i) => {
-    if (root.pinned) return
-    const angle = (i / n) * Math.PI * 2
-    const nx = Math.cos(angle) * radius
-    const ny = Math.sin(angle) * radius
-    shift.set(root.id, { dx: nx - root.x, dy: ny - root.y })
-    root.x = nx
-    root.y = ny
-  })
-
-  for (const agent of state.agents.values()) {
-    if (!agent.parentId) continue
-    const delta = shift.get(rootOf.get(agent.id) ?? '')
-    if (!delta) continue
-    agent.x += delta.dx
-    agent.y += delta.dy
-  }
+  for (const a of state.agents.values()) if (!a.parentId || !state.agents.has(a.parentId)) roots.push(a)
+  roots.sort(compareRootsByProject)
+  layoutFleets(state.agents.values(), roots, ROOT_SPACING, routingStore.columns() ?? undefined)
+  if (state.toolCalls) carryToolCalls(before, state.agents, state.toolCalls)
 }
 
 export function handleAgentSpawn(
@@ -92,10 +46,22 @@ export function handleAgentSpawn(
   const task = typeof payload.task === 'string' ? payload.task : undefined
   const model = typeof payload.model === 'string' ? payload.model : undefined
   const runtime = payload.runtime === 'codex' ? 'codex' as const : undefined
+  const workflow = typeof payload.workflow === 'string' && payload.workflow ? payload.workflow : undefined
+  const wt = payload.worktree as { branch?: unknown; repo?: unknown } | undefined
+  const worktree = wt && typeof wt === 'object' && typeof wt.branch === 'string'
+    ? { branch: wt.branch, repo: typeof wt.repo === 'string' ? wt.repo : '' } : undefined
 
   // If the agent already exists (e.g. session resuming after inactivity),
   // reactivate it instead of replacing — preserves accumulated stats.
   const existing = state.agents.get(name)
+  // Not a spawn: more about an agent already drawn (where it works, which
+  // workflow started it), learned after it appeared.
+  if (payload.annotate === true) {
+    if (existing && (worktree || workflow)) {
+      state.agents.set(name, { ...existing, ...(worktree ? { worktree } : {}), ...(workflow ? { workflow } : {}) })
+    }
+    return
+  }
   if (existing) {
     state.agents.set(name, {
       ...existing,
@@ -103,63 +69,17 @@ export function handleAgentSpawn(
       ...(task ? { task } : {}),
       ...(model ? { model, tokensMax: ctx.getContextWindowSize(model) } : {}),
       ...(runtime ? { runtime } : {}),
+      ...(worktree ? { worktree } : {}),
+      ...(workflow ? { workflow } : {}),
     })
     return
   }
 
-  let x = 0, y = 0
-  if (parentId) {
-    const parent = state.agents.get(parentId)
-    if (parent) {
-      // Collect angles of existing siblings so we can avoid spawning too close
-      const siblingAngles: number[] = []
-      for (const a of state.agents.values()) {
-        if (a.parentId === parentId && a.id !== name) {
-          siblingAngles.push(Math.atan2(a.y - parent.y, a.x - parent.x))
-        }
-      }
-
-      let angle: number
-      if (siblingAngles.length === 0) {
-        // First child: use hash-based angle
-        const hash = name.split('').reduce((h, c) => ((h << 5) - h) + c.charCodeAt(0), 0)
-        angle = (Math.abs(hash) % 360) * (Math.PI / 180)
-      } else {
-        // Find the largest angular gap between existing siblings and place in the middle
-        siblingAngles.sort((a, b) => a - b)
-        let bestGap = 0
-        let bestMid = 0
-        for (let i = 0; i < siblingAngles.length; i++) {
-          const next = i + 1 < siblingAngles.length ? siblingAngles[i + 1] : siblingAngles[0] + Math.PI * 2
-          const gap = next - siblingAngles[i]
-          if (gap > bestGap) {
-            bestGap = gap
-            bestMid = siblingAngles[i] + gap / 2
-          }
-        }
-        angle = bestMid
-      }
-
-      x = parent.x + Math.cos(angle) * AGENT_SPAWN_DISTANCE
-      y = parent.y + Math.sin(angle) * AGENT_SPAWN_DISTANCE
-    }
-  } else {
-    // A root: the head of its own session, with no parent to hang off.
-    //
-    // These used to spawn at exactly (0, 0). Invisible with one session and
-    // useless with six -- every orchestrator stacked in one spot. Coincident
-    // nodes are also the one case the repulsion force cannot resolve, since
-    // there is no direction to separate them along, so they stayed put.
-    //
-    // The real placement happens in `respaceRoots` below, once this agent is
-    // in the map: every root has to move when a new one arrives, or the ring
-    // is sized for a count that no longer holds. Starting off-origin only
-    // avoids a one-frame flash at the centre.
-    const rootCount = countRoots(state, name)
-    const angle = rootCount * 2.399963  // golden angle: never repeats a spoke
-    x = Math.cos(angle) * ROOT_SPACING
-    y = Math.sin(angle) * ROOT_SPACING
-  }
+  // Where it goes is decided by `respaceRoots` below, once it is in the map:
+  // a new agent widens its parent's column, which moves its neighbours. It
+  // starts at its parent so it is seen to come out of it.
+  const origin = parentId ? state.agents.get(parentId) : undefined
+  const x = origin?.x ?? 0, y = origin?.y ?? 0
 
   // Derived once from the parent rather than walked at draw time: the parent
   // is already in hand here, and a walk would run for every agent on every
@@ -177,6 +97,8 @@ export function handleAgentSpawn(
     pinned: false, isMain,
     ...(runtime ? { runtime } : {}),
     ...(model ? { model } : {}),
+    ...(worktree ? { worktree } : {}),
+    ...(workflow ? { workflow } : {}),
     task,
     spawnTime: currentTime,
     opacity: 0, scale: 0.3,
@@ -184,9 +106,7 @@ export function handleAgentSpawn(
   }
   state.agents.set(name, agent)
 
-  // A new root changes the ring every other root sits on, so the layout is
-  // recomputed here rather than guessed at spawn time.
-  if (!parentId) respaceRoots(state)
+  respaceRoots(state)
 
   if (parentId) {
     state.edges.push({ id: edgeId(parentId, name), from: parentId, to: name, type: 'parent-child', opacity: 0 })

@@ -76,6 +76,11 @@ export const COLORS = {
   holoBorder10: 'rgba(100, 200, 255, 0.1)',
   holoBorder12: 'rgba(100, 200, 255, 0.12)',
 
+  // The Mac-style source list: a step lighter than the void, so the
+  // canvas reads as the content and the list as the frame around it.
+  sidebarBg: '#0a0e1d',
+  toolbarBg: '#070a17',
+
   // Panel chrome
   panelBg: 'rgba(8, 12, 24, 0.85)',
   panelSeparator: 'rgba(100, 200, 255, 0.04)',

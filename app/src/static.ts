@@ -34,7 +34,10 @@ const MIME_TYPES: Record<string, string> = {
 }
 
 export function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
-  const url = req.url || '/'
+  // The path only. The page reads its own query string (`?perf`,
+  // `?routes=fixture`), and with it left on, `/?perf` matched nothing below
+  // and the flags that work under `pnpm run dev` returned 404 here.
+  const url = (req.url || '/').split('?')[0]
 
   if (url === '/' || url === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html' })

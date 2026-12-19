@@ -11,7 +11,7 @@ import type { AgentSessionWatcher, SessionLifecycleEvent } from './session-runti
 import { TranscriptParser } from './transcript-parser'
 import { readNewFileLines, foldPathCase } from './fs-utils'
 import { handlePermissionDetection } from './permission-detection'
-import { scanSubagentsDir, readSubagentNewLines } from './subagent-watcher'
+import { scanSubagentsDir, readSubagentNewLines, listSubagentFiles } from './subagent-watcher'
 import { createLogger } from './logger'
 
 const log = createLogger('SessionWatcher')
@@ -347,9 +347,8 @@ export class SessionWatcher implements AgentSessionWatcher {
             const subagentsDir = path.join(projectPath, sessionId, 'subagents')
             try {
               if (fs.existsSync(subagentsDir)) {
-                for (const subFile of fs.readdirSync(subagentsDir)) {
-                  if (!subFile.endsWith('.jsonl')) continue
-                  const subStat = fs.statSync(path.join(subagentsDir, subFile))
+                for (const subPath of listSubagentFiles(subagentsDir)) {
+                  const subStat = fs.statSync(subPath)
                   if (subStat.mtimeMs > newestMtime) newestMtime = subStat.mtimeMs
                 }
               }
